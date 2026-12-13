@@ -156,12 +156,12 @@ export default async function ReportPage() {
         </div>
       </Section>
 
-      <Section title="Comments">
+      <Section title="Every deletion">
         <div className="card divide-y divide-slate-100 p-0">
-          {comments.length === 0 ? (
-            <p className="p-4 text-sm text-slate-400">No written comments yet.</p>
+          {rows.length === 0 ? (
+            <p className="p-4 text-sm text-slate-400">No deletions yet.</p>
           ) : (
-            comments.map((c, i) => {
+            rows.map((c, i) => {
               const abs = deletedAt(c.created_at);
               const meta: string[] = [];
               const dur = memberFor(c.days_active);
@@ -177,7 +177,7 @@ export default async function ReportPage() {
               return (
                 <div key={i} className="space-y-1.5 p-4">
                   <div className="flex flex-wrap items-center gap-2 text-xs">
-                    <span className="font-semibold text-slate-300">#{comments.length - i}</span>
+                    <span className="font-semibold text-slate-300">#{rows.length - i}</span>
                     <span className="chip bg-slate-100 text-slate-500">
                       {deletionReasonLabel(c.reason)}
                     </span>
@@ -189,9 +189,13 @@ export default async function ReportPage() {
                     </span>
                   </div>
                   {meta.length > 0 && <p className="text-xs text-slate-500">{meta.join(" · ")}</p>}
-                  <p className="whitespace-pre-wrap break-words text-sm text-slate-700">
-                    {c.comment}
-                  </p>
+                  {c.comment?.trim() ? (
+                    <p className="whitespace-pre-wrap break-words text-sm text-slate-700">
+                      {c.comment}
+                    </p>
+                  ) : (
+                    <p className="text-sm italic text-slate-400">No comment left</p>
+                  )}
                 </div>
               );
             })
