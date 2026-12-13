@@ -20,6 +20,22 @@ type Feedback = {
 
 const DAY = 86_400_000;
 
+/** "10/12/2026, 21:47" in UK time, built from parts so the shape never
+ *  depends on the runtime's locale data. */
+function deletedAt(iso: string): string {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Europe/London",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(new Date(iso));
+  const p = (t: string) => parts.find((x) => x.type === t)?.value ?? "";
+  return `${p("day")}/${p("month")}/${p("year")}, ${p("hour")}:${p("minute")}`;
+}
+
 /** "3 days ago", "2 months ago" — quick recency scan. */
 function relTime(iso: string): string {
   const diff = Date.now() - new Date(iso).getTime();
@@ -146,11 +162,7 @@ export default async function ReportPage() {
             <p className="p-4 text-sm text-slate-400">No written comments yet.</p>
           ) : (
             comments.map((c, i) => {
-              const abs = new Date(c.created_at).toLocaleString("en-GB", {
-                dateStyle: "medium",
-                timeStyle: "short",
-                timeZone: "Europe/London",
-              });
+              const abs = deletedAt(c.created_at);
               const meta: string[] = [];
               const dur = memberFor(c.days_active);
               if (dur) meta.push(`Member for ${dur}`);
@@ -170,7 +182,9 @@ export default async function ReportPage() {
                       {deletionReasonLabel(c.reason)}
                     </span>
                     <span className="text-slate-300">·</span>
-                    <span className="text-slate-400" title={abs}>
+                    <span className="font-semibold tabular-nums text-slate-900">{abs}</span>
+                    <span className="text-slate-300">·</span>
+                    <span className="text-slate-400">
                       {relTime(c.created_at)}
                     </span>
                   </div>
