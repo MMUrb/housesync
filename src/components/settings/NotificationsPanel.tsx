@@ -21,7 +21,7 @@ const PUSH_TYPES: { key: PushKey; col: string; label: string; desc: string }[] =
   { key: "expense", col: "notify_push_expense", label: "New expenses", desc: "When someone adds an expense" },
   { key: "bill", col: "notify_push_bill", label: "Bill requests", desc: "When someone requests a bill payment" },
   { key: "paid", col: "notify_push_paid", label: "Payments to you", desc: "When someone pays you back" },
-  { key: "chore", col: "notify_push_chore", label: "Chores assigned to you", desc: "When a housemate gives you a chore" },
+  { key: "chore", col: "notify_push_chore", label: "Chores assigned to you", desc: "When a chore is given to you, and on the day it's due" },
   { key: "member", col: "notify_push_member", label: "New housemates", desc: "When someone joins your house" },
   {
     key: "away",

@@ -296,6 +296,9 @@ export async function getChores(houseId: string): Promise<Chore[]> {
     .from("chores")
     .select("*")
     .eq("house_id", houseId)
+    // Turns the rota passed on (migration 0059) are never shown to anyone,
+    // and would otherwise pile up towards the row cap.
+    .neq("status", "missed")
     .order("due_date", { ascending: true, nullsFirst: false });
   return (data ?? []) as Chore[];
 }

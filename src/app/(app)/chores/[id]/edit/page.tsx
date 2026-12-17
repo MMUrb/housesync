@@ -1,4 +1,4 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { requireHouse } from "@/lib/data";
 import { createClient } from "@/lib/supabase/server";
 import { PageTitle } from "@/components/app/PageTitle";
@@ -19,6 +19,9 @@ export default async function EditChorePage({
 
   const { data: chore } = await supabase.from("chores").select("*").eq("id", id).single();
   if (!chore || chore.house_id !== house.id) notFound();
+  // A turn the rota has already passed on (a page that hadn't refreshed):
+  // the live one is on the Chores page.
+  if (chore.status === "missed") redirect("/chores");
 
   const edit: ChoreEditInit = {
     choreId: chore.id,

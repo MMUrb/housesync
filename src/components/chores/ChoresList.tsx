@@ -24,6 +24,7 @@ export function ChoresList({
   today,
   weekISO,
   monthISO,
+  rotaDay,
 }: {
   chores: Chore[];
   members: MemberWithProfile[];
@@ -31,6 +32,7 @@ export function ChoresList({
   today: string;
   weekISO: string;
   monthISO: string;
+  rotaDay?: string;
 }) {
   const todo = chores.filter((c) => c.status === "todo");
   const done = chores.filter((c) => c.status === "done");
@@ -157,6 +159,7 @@ export function ChoresList({
                             members={members}
                             currentUserId={currentUserId}
                             today={today}
+                            rotaDay={rotaDay}
                           />
                         ))}
                       </ul>

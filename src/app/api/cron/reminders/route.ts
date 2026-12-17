@@ -8,6 +8,7 @@ import { formatDate, formatMoney, relativeDay } from "@/lib/format";
 import { getSiteUrl } from "@/lib/env";
 import { runNudges } from "@/lib/nudges";
 import { runAwayNudges } from "@/lib/awayNudges";
+import { runChoreRota, type ChoreRotaResult } from "@/lib/choreNudges";
 import { sendPushToUsers, type PushPayload } from "@/lib/push";
 import { logError } from "@/lib/errorLog";
 import { addDaysISO, daysBetweenISO, todayISO } from "@/lib/recurrence";
@@ -144,8 +145,9 @@ async function loadEngineBills(
  * is protected in the database). Order of work, most important first:
  * 1. money: portioned cycles created, schedules caught up (fast RPCs);
  * 2. notifications from step 1 and today's reminders, by priority;
- * 3. money-in-limbo nudges; 4. Monday's balance emails;
- * 5. "while you're away" catch-ups (src/lib/awayNudges.ts).
+ * 3. money-in-limbo nudges; 4. the chore rota: missed turns move on, then
+ * today's chore reminders (src/lib/choreNudges.ts); 5. Monday's balance
+ * emails; 6. "while you're away" catch-ups (src/lib/awayNudges.ts).
  */
 export async function GET(request: Request) {
   // Only Vercel Cron (or someone with the secret) may run this. Fail CLOSED: if
@@ -772,6 +774,22 @@ export async function GET(request: Request) {
     nudges.errors.push("nudges: skipped, time budget used up");
   }
 
+  // ---- 5b. Chore rota: missed turns move on, then today's reminders ----
+  let chores: ChoreRotaResult = { passed: 0, reminded: 0, deferred: 0, errors: [] };
+  if (timeLeft() > 3_000) {
+    try {
+      chores = await withTimeout(
+        runChoreRota(supabase, today, startedAt + START_BY_MS),
+        Math.max(1_000, hardLeft() - 1_000),
+        "chore rota",
+      );
+    } catch (e) {
+      chores.errors.push(`chore rota: ${e instanceof Error ? e.message : "failed"}`);
+    }
+  } else {
+    chores.errors.push("chore rota: skipped, time budget used up");
+  }
+
   // ---- 6. Weekly balance nudge (Mondays) ----
   let deferredDigestEmails = 0;
   for (const houseId of isEmailConfigured ? digestHouses : []) {
@@ -878,7 +896,7 @@ export async function GET(request: Request) {
   if (deferredDigestEmails > 0) errors.push(`time budget reached: ${deferredDigestEmails} weekly email(s) not sent`);
   if (!isEmailConfigured) errors.push("emails skipped: no email provider configured");
 
-  const allErrors = [...errors, ...nudges.errors, ...away.errors];
+  const allErrors = [...errors, ...nudges.errors, ...chores.errors, ...away.errors];
   // Anything that means money or reminders didn't happen goes to the admin
   // error log (and its alert email), and the run reports failure to Vercel.
   const engineDown = engineFailures > 0 || deferredHouses > 0 || deferredSends > 0;
@@ -906,6 +924,8 @@ export async function GET(request: Request) {
       pushed,
       cyclesCreated,
       nudged: nudges.nudged,
+      choresPassed: chores.passed,
+      choreReminders: chores.reminded,
       away: away.pushed,
       billsConsidered: engineBills.length,
       billsActionable: actionable.length,

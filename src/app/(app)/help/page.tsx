@@ -136,8 +136,20 @@ const GROUPS: Group[] = [
         q: "How do chores rotate?",
         a: (
           <>
-            Give a chore a repeat schedule and HouseSync auto-assigns it to the next housemate each
-            time it&rsquo;s completed, so the rota stays fair without anyone keeping track.
+            Give a chore a repeat schedule and HouseSync hands it to the next housemate each time
+            it&rsquo;s ticked off, so the rota stays fair without anyone keeping track. If nobody
+            ticks it within 3 days of its due date (a week for monthly chores), it moves on by
+            itself. Whoever&rsquo;s turn it is gets one reminder on the day.
+          </>
+        ),
+      },
+      {
+        q: "Why does a chore say \"Paused\"?",
+        a: (
+          <>
+            A repeating chore that&rsquo;s been missed three times in a row, or is more than 30 days
+            late, stops moving on by itself. Tick it off, or edit it to a new date, and the rota
+            starts again from there.
           </>
         ),
       },

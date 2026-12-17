@@ -716,6 +716,19 @@ create table if not exists public.email_broadcasts (
 alter table public.email_broadcasts enable row level security;
 create index if not exists idx_email_broadcasts_created on public.email_broadcasts (created_at desc);
 
+-- --- Chore rota (0059): each turn links to the turn before it (one next turn
+-- per turn) and counts the misses in a row before it. The functions that tick
+-- (complete_chore), un-tick (undo_chore) and pass on missed turns
+-- (pass_missed_chores), and the triggers that keep a turn's next turn in its
+-- own house and a passed-on turn closed, are in supabase/migrations
+-- 0059_chore_rota.sql and 0060_chore_rota_fixes.sql.
+alter table public.chores
+  add column if not exists follows uuid references public.chores (id) on delete set null,
+  add column if not exists missed_in_a_row int not null default 0
+    constraint chores_missed_in_a_row_check check (missed_in_a_row >= 0);
+create unique index if not exists chores_follows_once on public.chores (follows) where follows is not null;
+create index if not exists idx_chores_open_due on public.chores (due_date) where status = 'todo';
+
 -- --- Payment details (0012): per-user, with a share-with-house consent switch
 create table if not exists public.payment_details (
   user_id          uuid primary key references auth.users (id) on delete cascade,

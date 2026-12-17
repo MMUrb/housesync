@@ -6,8 +6,8 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { showToast } from "@/components/app/Toast";
 import { confirmSheet } from "@/components/app/ConfirmSheet";
-import { advanceDate, todayISO } from "@/lib/recurrence";
 import { firstName } from "@/lib/format";
+import { nextAssignee, passesOn } from "@/lib/choreRota";
 import { RelativeDay, TimeAgo } from "@/components/LocalTime";
 import { Avatar } from "@/components/Avatar";
 import { IconCheck } from "@/components/icons";
@@ -16,19 +16,12 @@ import { CHORE_REPEATS, type Chore, type MemberWithProfile } from "@/lib/types";
 
 const REPEAT_LABEL = Object.fromEntries(CHORE_REPEATS.map((r) => [r.value, r.label]));
 
-function nextAssignee(members: MemberWithProfile[], current: string | null): string | null {
-  if (members.length === 0) return null;
-  if (!current) return null;
-  const idx = members.findIndex((m) => m.user_id === current);
-  if (idx < 0) return members[0].user_id;
-  return members[(idx + 1) % members.length].user_id;
-}
-
 export function ChoreItem({
   chore,
   members,
   currentUserId,
   today,
+  rotaDay,
 }: {
   chore: Chore;
   members: MemberWithProfile[];
@@ -36,6 +29,9 @@ export function ChoreItem({
   // Server's yyyy-mm-dd, so the overdue check is a string compare (no Date math
   // at render time, hence no SSR/hydration mismatch).
   today: string;
+  // The daily job's next run (lib/choreRota nextRotaRun): the earliest a late
+  // turn can pass on.
+  rotaDay?: string;
 }) {
   const router = useRouter();
   const supabase = createClient();
@@ -64,58 +60,46 @@ export function ChoreItem({
       ? members.find((m) => m.user_id === nextAssignee(members, chore.assigned_to))
       : undefined;
 
+  // A late repeating turn says what happens if nobody ticks it: the day it
+  // passes on (and to whom), or that it's paused. Same rules as the daily job.
+  const passing = passesOn(chore, today, rotaDay ?? today);
+  const nextName = !upNext
+    ? null
+    : upNext.user_id === currentUserId
+      ? "you"
+      : firstName(upNext.profile?.name);
+
   async function markDone() {
     setLoading(true);
     setError(null);
     try {
-      const now = new Date().toISOString();
-      // supabase-js resolves with { error } rather than throwing, so every
-      // write must be checked — this used to run unchecked and fail silently.
-      const { error: doneErr } = await supabase
-        .from("chores")
-        .update({ status: "done", completed_at: now, completed_by: currentUserId })
-        .eq("id", chore.id);
-      if (doneErr) throw doneErr;
+      // One database call closes this turn and creates the next one (for a
+      // repeating chore) together, with the turn locked: two people ticking
+      // at once, or a tick racing the daily job, can't make two next turns.
+      const { data, error: rpcErr } = await supabase.rpc("complete_chore", { p_chore_id: chore.id });
+      // The failed call itself is reported centrally (lib/saveWatch).
+      if (rpcErr) throw rpcErr;
+      const res = (data ?? {}) as { status?: string; next_user?: string | null };
+      if (res.status === "missing") throw new Error("This chore has been deleted.");
+      if (res.status === "already_done") {
+        // Someone else ticked it a moment ago: just show where things are.
+        router.refresh();
+        return;
+      }
 
-      // Spawn the next occurrence for repeating chores, rotated to the next
-      // person. This is the ONLY place successors are created, so a silent
-      // failure here would end the repeating chore forever — if it fails,
-      // roll the chore back to todo so the chain is never broken.
-      if (chore.repeat !== "once") {
-        const base = chore.due_date ?? todayISO();
-        const nextId = nextAssignee(members, chore.assigned_to);
-        const { error: spawnErr } = await supabase.from("chores").insert({
-          house_id: chore.house_id,
-          title: chore.title,
-          assigned_to: nextId,
-          due_date: advanceDate(base, chore.repeat),
-          repeat: chore.repeat,
-          status: "todo",
-          created_by: currentUserId,
+      // Tell the next person it's their turn (best-effort).
+      if (res.next_user && res.next_user !== currentUserId) {
+        void fetch("/api/push/notify", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          keepalive: true,
+          body: JSON.stringify({
+            type: "chore",
+            houseId: chore.house_id,
+            title: chore.title,
+            toUserId: res.next_user,
+          }),
         });
-        if (spawnErr) {
-          await supabase
-            .from("chores")
-            .update({ status: "todo", completed_at: null, completed_by: null })
-            .eq("id", chore.id);
-          // The failed insert itself is reported centrally (lib/saveWatch).
-          throw new Error("Couldn't schedule the next occurrence. Please try again.");
-        }
-
-        // Tell the next person it's their turn (best-effort).
-        if (nextId && nextId !== currentUserId) {
-          void fetch("/api/push/notify", {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            keepalive: true,
-            body: JSON.stringify({
-              type: "chore",
-              houseId: chore.house_id,
-              title: chore.title,
-              toUserId: nextId,
-            }),
-          });
-        }
       }
 
       void haptic("success");
@@ -137,36 +121,16 @@ export function ChoreItem({
     }
   }
 
-  // Undo an accidental tap: put the chore back to "todo". Marking a repeating
-  // chore done also spawns its next occurrence, so remove that spawn too or the
-  // undo would leave a duplicate. Match it on title/repeat and the date the
-  // spawn was given (best-effort; a leftover just means one extra to tidy).
+  // Undo an accidental tap: put the chore back to "todo". For a repeating
+  // chore the database also removes the next turn this tick created, as long
+  // as nobody has ticked that one since.
   async function markUndone() {
     setLoading(true);
     try {
-      await supabase
-        .from("chores")
-        .update({ status: "todo", completed_at: null, completed_by: null })
-        .eq("id", chore.id);
-
-      if (chore.repeat !== "once") {
-        const base = chore.due_date ?? chore.completed_at?.slice(0, 10) ?? todayISO();
-        const spawnedDue = advanceDate(base, chore.repeat);
-        const { data: dupes } = await supabase
-          .from("chores")
-          .select("id")
-          .eq("house_id", chore.house_id)
-          .eq("title", chore.title)
-          .eq("repeat", chore.repeat)
-          .eq("status", "todo")
-          .eq("due_date", spawnedDue)
-          .order("created_at", { ascending: false })
-          .limit(1);
-        if (dupes?.[0]) {
-          await supabase.from("chores").delete().eq("id", dupes[0].id);
-        }
-      }
-
+      const { error: rpcErr } = await supabase.rpc("undo_chore", { p_chore_id: chore.id });
+      // By the time Undo is tapped this row may have moved tab, so say it in
+      // a toast rather than on the row.
+      if (rpcErr) showToast({ message: "Couldn't undo that. Please try again." });
       router.refresh();
     } finally {
       setLoading(false);
@@ -235,10 +199,22 @@ export function ChoreItem({
             <span className="text-slate-400">
               {" "}
               · {REPEAT_LABEL[chore.repeat]}
-              {upNext && ` · next: ${firstName(upNext.profile?.name)}`}
+              {!passing && upNext && ` · next: ${firstName(upNext.profile?.name)}`}
             </span>
           )}
         </p>
+        {passing && (
+          <p className="text-xs text-slate-500">
+            {passing === "paused" ? (
+              "Paused. Tick it to restart."
+            ) : (
+              <>
+                {nextName && members.length > 1 ? `Passes to ${nextName} ` : "Moves on "}
+                <RelativeDay date={passing} />
+              </>
+            )}
+          </p>
+        )}
         {error && <p className="mt-0.5 text-xs text-red-600">{error}</p>}
       </div>
 

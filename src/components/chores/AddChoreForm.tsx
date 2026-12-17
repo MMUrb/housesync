@@ -51,6 +51,8 @@ export function AddChoreForm({
             assigned_to: assignedTo || null,
             due_date: dueDate || null,
             repeat,
+            // An edit restarts a paused rota (missed three times in a row).
+            missed_in_a_row: 0,
           })
           .eq("id", edit.choreId);
         if (updErr) throw updErr;
@@ -173,8 +175,8 @@ export function AddChoreForm({
         </div>
         {repeat !== "once" && (
           <p className="text-xs text-slate-500">
-            When someone marks this done, the next one is created automatically and rotated to the
-            next housemate.
+            Ticking it off passes it to the next housemate. If nobody ticks it within{" "}
+            {repeat === "monthly" ? "a week" : "3 days"}, it moves on by itself.
           </p>
         )}
       </div>

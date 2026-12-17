@@ -2,6 +2,7 @@ import Link from "next/link";
 import { getChores, requireHouse } from "@/lib/data";
 import { PageTitle } from "@/components/app/PageTitle";
 import { ChoresList } from "@/components/chores/ChoresList";
+import { nextRotaRun } from "@/lib/choreRota";
 import { IconPlus } from "@/components/icons";
 
 export const metadata = { title: "Chores" };
@@ -60,6 +61,7 @@ export default async function ChoresPage() {
           today={today}
           weekISO={weekISO}
           monthISO={monthISO}
+          rotaDay={nextRotaRun(now)}
         />
       )}
     </div>

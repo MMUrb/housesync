@@ -168,6 +168,10 @@ export interface Chore {
   completed_by: string | null;
   created_by: string | null;
   created_at: string;
+  /** The turn this one follows in the rota (migration 0059). */
+  follows?: string | null;
+  /** How many turns in a row were missed before this one (migration 0059). */
+  missed_in_a_row?: number;
 }
 
 export interface Activity {
