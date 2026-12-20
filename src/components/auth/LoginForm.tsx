@@ -71,7 +71,11 @@ export function LoginForm() {
   // The deep-link scheme for this native app (= its app id), set on mount.
   const nativeSchemeRef = useRef(NATIVE_SCHEME);
 
-  const providers = OAUTH_PROVIDERS.filter((p) => PROVIDER_CONFIG[p]);
+  // Apple first: Apple's guidelines ask for its button above (here, left of) the others.
+  const PROVIDER_ORDER = ["apple", "google", "azure"];
+  const providers = OAUTH_PROVIDERS.filter((p) => PROVIDER_CONFIG[p]).sort(
+    (a, b) => PROVIDER_ORDER.indexOf(a) - PROVIDER_ORDER.indexOf(b),
+  );
 
   // Live password requirements (shown on the Create-account form).
   const pwChecks = {
@@ -253,68 +257,36 @@ export function LoginForm() {
     }
   }
 
+  const switchMode = (m: Mode) => {
+    setMode(m);
+    setError(null);
+    setNotice(null);
+  };
+
   return (
-    <div className="card mt-8 p-6">
-      {/* Sign in / Sign up toggle */}
-      <div className="mb-5 grid grid-cols-2 rounded-xl bg-slate-100 p-1 text-sm font-semibold">
-        <button
-          type="button"
-          onClick={() => setMode("signin")}
-          className={`rounded-lg py-2 transition ${
-            mode === "signin" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"
-          }`}
-        >
-          Sign in
-        </button>
-        <button
-          type="button"
-          onClick={() => setMode("signup")}
-          className={`rounded-lg py-2 transition ${
-            mode === "signup" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"
-          }`}
-        >
-          Create account
-        </button>
+    // Style 7 (approved 20/12/2026): welcome, the email form first, then Apple and Google as
+    // two logo buttons, and the Create account link + terms pinned to the bottom on phones.
+    <div className="flex flex-1 flex-col sm:flex-none">
+      <div className="mt-5 text-center">
+        <h1 className="text-[26px] font-extrabold leading-tight tracking-tight text-slate-900">
+          {mode === "signup" ? "Create your account" : "Welcome to HouseSync"}
+        </h1>
+        {mode === "signin" && (
+          <p className="mx-auto mt-2 max-w-[19rem] text-[15px] leading-relaxed text-slate-500">
+            Bills, chores and rent, sorted with your housemates.
+          </p>
+        )}
       </div>
 
-      {providers.length > 0 && (
-        <>
-          <div className="space-y-2">
-            {providers.map((key) => {
-              const cfg = PROVIDER_CONFIG[key];
-              const Icon = cfg.Icon;
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => handleOAuth(cfg.provider, cfg.scopes)}
-                  disabled={loading}
-                  className="btn-secondary btn-block"
-                >
-                  <Icon />
-                  Continue with {cfg.label}
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="my-4 flex items-center gap-3 text-xs text-slate-400">
-            <span className="h-px flex-1 bg-slate-200" />
-            or use email
-            <span className="h-px flex-1 bg-slate-200" />
-          </div>
-        </>
-      )}
-
-      <form onSubmit={handleSubmit} className="space-y-3.5">
+      <form onSubmit={handleSubmit} className="mt-7">
         {mode === "signup" && (
-          <div>
+          <div className="mb-4">
             <label className="label" htmlFor="name">
               Your name
             </label>
             <input
               id="name"
-              className="input"
+              className="input h-12"
               placeholder="e.g. John Smith"
               value={name}
               onChange={(e) => setName(e.target.value)}
@@ -323,14 +295,14 @@ export function LoginForm() {
             />
           </div>
         )}
-        <div>
+        <div className="mb-4">
           <label className="label" htmlFor="email">
             Email
           </label>
           <input
             id="email"
             type="email"
-            className="input"
+            className="input h-12"
             placeholder="you@example.com"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
@@ -339,14 +311,24 @@ export function LoginForm() {
           />
         </div>
         <div>
-          <label className="label" htmlFor="password">
-            Password
-          </label>
+          <div className="mb-1.5 flex items-baseline justify-between">
+            <label className="label mb-0" htmlFor="password">
+              Password
+            </label>
+            {mode === "signin" && (
+              <Link
+                href="/forgot-password"
+                className="text-xs font-semibold text-brand-600 hover:underline"
+              >
+                Forgot password?
+              </Link>
+            )}
+          </div>
           <div className="relative">
             <input
               id="password"
               type={showPassword ? "text" : "password"}
-              className="input pr-11"
+              className="input h-12 pr-11"
               placeholder="At least 6 characters"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
@@ -370,43 +352,89 @@ export function LoginForm() {
               <Req ok={pwChecks.number} text="At least one number" />
             </ul>
           )}
-          {mode === "signin" && (
-            <div className="mt-1.5 text-right">
-              <Link
-                href="/forgot-password"
-                className="text-xs font-medium text-brand-600 hover:underline"
-              >
-                Forgot password?
-              </Link>
-            </div>
-          )}
         </div>
 
         {error && (
-          <p className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>
+          <p className="mt-4 rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>
         )}
         {notice && (
-          <p className="rounded-xl bg-mint-50 px-3 py-2 text-sm text-mint-700">{notice}</p>
+          <p className="mt-4 rounded-xl bg-mint-50 px-3 py-2 text-sm text-mint-700">{notice}</p>
         )}
 
-        <button type="submit" disabled={loading} className="btn-primary btn-block">
+        <button type="submit" disabled={loading} className="btn-primary btn-block mt-5 h-[52px] text-base">
           {loading ? "Please wait…" : mode === "signup" ? "Create account" : "Sign in"}
         </button>
       </form>
 
-      {/* Consent notice — sits below every sign-in method (OAuth + email) so
-          agreement is captured at the point of account creation. */}
-      <p className="mt-4 text-center text-xs leading-relaxed text-slate-400">
-        By continuing, you agree to our{" "}
-        <Link href="/terms" className="font-medium text-slate-500 underline hover:text-slate-600">
-          Terms of Use
-        </Link>{" "}
-        and{" "}
-        <Link href="/privacy" className="font-medium text-slate-500 underline hover:text-slate-600">
-          Privacy Policy
-        </Link>
-        .
-      </p>
+      {providers.length > 0 && (
+        <>
+          <div className="my-6 flex items-center gap-3 text-xs text-slate-400">
+            <span className="h-px flex-1 bg-slate-200" />
+            or continue with
+            <span className="h-px flex-1 bg-slate-200" />
+          </div>
+          <div className="flex gap-3">
+            {providers.map((key) => {
+              const cfg = PROVIDER_CONFIG[key];
+              const Icon = cfg.Icon;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => handleOAuth(cfg.provider, cfg.scopes)}
+                  disabled={loading}
+                  aria-label={`Continue with ${cfg.label}`}
+                  title={`Continue with ${cfg.label}`}
+                  className="btn-secondary h-[52px] flex-1"
+                >
+                  <Icon />
+                </button>
+              );
+            })}
+          </div>
+        </>
+      )}
+
+      <div className="mt-auto pt-8 text-center sm:mt-8 sm:pt-0">
+        <p className="text-sm text-slate-600">
+          {mode === "signin" ? (
+            <>
+              New here?{" "}
+              <button
+                type="button"
+                onClick={() => switchMode("signup")}
+                className="font-semibold text-brand-600 hover:underline"
+              >
+                Create an account
+              </button>
+            </>
+          ) : (
+            <>
+              Already have an account?{" "}
+              <button
+                type="button"
+                onClick={() => switchMode("signin")}
+                className="font-semibold text-brand-600 hover:underline"
+              >
+                Sign in
+              </button>
+            </>
+          )}
+        </p>
+        {/* Consent notice: sits below every sign-in method (OAuth + email) so
+            agreement is captured at the point of account creation. */}
+        <p className="mt-2 text-xs leading-relaxed text-slate-400">
+          By continuing, you agree to our{" "}
+          <Link href="/terms" className="font-medium text-slate-500 underline hover:text-slate-600">
+            Terms of Use
+          </Link>{" "}
+          and{" "}
+          <Link href="/privacy" className="font-medium text-slate-500 underline hover:text-slate-600">
+            Privacy Policy
+          </Link>
+          .
+        </p>
+      </div>
     </div>
   );
 }

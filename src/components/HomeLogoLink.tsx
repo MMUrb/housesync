@@ -1,16 +1,21 @@
 "use client";
 
 import Link from "next/link";
-import { Logo } from "@/components/Logo";
+import { Logo, LogoMark } from "@/components/Logo";
 import { confirmLeave } from "@/lib/leaveGuard";
 
-/** The HouseSync wordmark, always linking home, with a leave-confirm guard. */
+/**
+ * The HouseSync wordmark, always linking home, with a leave-confirm guard.
+ * `markOnly` shows just the app-icon mark (used large on the sign-in page).
+ */
 export function HomeLogoLink({
   className = "",
   logoClassName = "",
+  markOnly = false,
 }: {
   className?: string;
   logoClassName?: string;
+  markOnly?: boolean;
 }) {
   return (
     <Link
@@ -21,7 +26,11 @@ export function HomeLogoLink({
         if (!confirmLeave()) e.preventDefault();
       }}
     >
-      <Logo className={logoClassName} />
+      {markOnly ? (
+        <LogoMark className={logoClassName || "h-14 w-14"} />
+      ) : (
+        <Logo className={logoClassName} />
+      )}
     </Link>
   );
 }
