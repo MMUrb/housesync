@@ -8,13 +8,15 @@ import { setLeaveGuard } from "@/lib/leaveGuard";
 import { HOUSE_NAME_MAX } from "@/lib/constants";
 import { formatMoney, ordinalDay } from "@/lib/format";
 import { nextDueForDay } from "@/lib/recurrence";
+import { SetupDots } from "@/components/house/SetupDots";
 import { JoinByCode } from "@/components/house/JoinByCode";
 import { JoinHousePrompt } from "@/components/house/JoinHousePrompt";
 import { RENT_POPUP_KEY } from "@/lib/launchPrompts";
 import type { House } from "@/lib/types";
 
 /**
- * Two-step set-up: name the place, then (optionally) sort the rent. Currency
+ * Set-up: name the place, then (optionally) sort the rent, then invite the
+ * others (its own page, /house/invite, once the house exists). Currency
  * and the address nickname are silent defaults (GBP / none) changeable in
  * Settings, so the house exists after one real question. If they add a rent
  * amount, it lands as a normal monthly bill paid by them: splitting it stays
@@ -23,7 +25,14 @@ import type { House } from "@/lib/types";
  * joinPromptFor: the user id, when they've been in no house long enough to be
  * asked whether they meant to join one (the page decides).
  */
-export function CreateHouseForm({ joinPromptFor }: { joinPromptFor?: string } = {}) {
+export function CreateHouseForm({
+  joinPromptFor,
+  onCreated,
+}: {
+  joinPromptFor?: string;
+  /** Where to go once the house exists. Defaults to the invite step. */
+  onCreated?: (house: House) => void;
+} = {}) {
   const router = useRouter();
   const supabase = createClient();
 
@@ -139,7 +148,14 @@ export function CreateHouseForm({ joinPromptFor }: { joinPromptFor?: string } = 
       }
 
       setLeaveGuard(false);
-      router.push("/dashboard");
+      if (onCreated) {
+        onCreated(house);
+        return;
+      }
+      // Replaced, not pushed: Back must not reopen a form that makes a house.
+      router.replace("/house/invite");
+      // Drops the pages fetched before there was a house, which would send a
+      // tap on the logo straight back to this form.
       router.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not create the house.");
@@ -147,16 +163,7 @@ export function CreateHouseForm({ joinPromptFor }: { joinPromptFor?: string } = 
     }
   }
 
-  const dots = (
-    <div className="flex justify-end gap-1.5" aria-hidden="true">
-      <span
-        className={`h-1.5 rounded-full transition-all ${step === 1 ? "w-5 bg-brand-600" : "w-1.5 bg-slate-200 dark:bg-white/15"}`}
-      />
-      <span
-        className={`h-1.5 rounded-full transition-all ${step === 2 ? "w-5 bg-brand-600" : "w-1.5 bg-slate-200 dark:bg-white/15"}`}
-      />
-    </div>
-  );
+  const dots = <SetupDots step={step} />;
 
   if (step === 2) {
     return (
@@ -235,7 +242,7 @@ export function CreateHouseForm({ joinPromptFor }: { joinPromptFor?: string } = 
           )}
 
           <button type="submit" disabled={loading} className="btn-primary btn-block mt-6">
-            {loading ? "Setting up…" : "Done →"}
+            {loading ? "Setting up…" : "Next →"}
           </button>
           <button
             type="button"

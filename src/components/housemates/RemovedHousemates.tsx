@@ -6,7 +6,7 @@ import { createClient } from "@/lib/supabase/client";
 import { confirmSheet } from "@/components/app/ConfirmSheet";
 import { showToast } from "@/components/app/Toast";
 import { Avatar } from "@/components/Avatar";
-import { createInvite, shareInvite } from "@/lib/invites";
+import { createInvite, INVITE_DAYS, shareInvite } from "@/lib/invites";
 import { formatDate } from "@/lib/format";
 import type { RemovedHousemate } from "@/lib/data";
 
@@ -25,8 +25,8 @@ function words(p: RemovedHousemate) {
 /**
  * House admin only: the people they've removed. A removed person can't get
  * back in with any invite link; the admin has to invite them back here first
- * (and is asked to confirm, because of the removal). That sends a fresh
- * 10-minute link like any other invite.
+ * (and is asked to confirm, because of the removal). That sends them the
+ * house's invite link; cancelling it turns that link off (0065).
  */
 export function RemovedHousemates({
   houseId,
@@ -58,24 +58,25 @@ export function RemovedHousemates({
     return true;
   }
 
-  // A new 10-minute link each time, shared straight to them where the phone allows.
+  // The house's link with a fresh 7 days, shared straight to them where the phone allows.
   async function sendLink(p: RemovedHousemate) {
     const w = words(p);
     setError(null);
     let invite;
     try {
       invite = await createInvite(houseId);
+      router.refresh(); // the invite box on this page shows the same link
     } catch {
       setError("Couldn't make a link just now. Try again in a moment.");
       return;
     }
     const how = await shareInvite(invite, {
       title: `Rejoin ${houseName} on HouseSync`,
-      text: `You're invited back to "${houseName}" on HouseSync. This link works for 10 minutes:`,
+      text: `You're invited back to "${houseName}" on HouseSync:`,
       dialogTitle: `Send ${w.object} the invite`,
     });
-    if (how === "shared") showToast({ message: `${w.subject} can rejoin with that link for 10 minutes.` });
-    else if (how === "copied") showToast({ message: `Link copied. Send it to ${w.object} within 10 minutes.` });
+    if (how === "shared") showToast({ message: `${w.subject} can rejoin with that link for ${INVITE_DAYS} days.` });
+    else if (how === "copied") showToast({ message: `Link copied. Send it to ${w.object}.` });
     else
       showToast({
         message: `${w.subject} can rejoin now. Send them a link.`,
@@ -100,8 +101,17 @@ export function RemovedHousemates({
   }
 
   async function cancelInvite(p: RemovedHousemate) {
-    if (await setInvited(p, false)) {
-      showToast({ message: `Invite cancelled. ${words(p).subject} can't rejoin.` });
+    const w = words(p);
+    // The house has one link, so taking it back from them ends it for everyone.
+    const ok = await confirmSheet({
+      title: `Cancel ${w.object === "them" ? "their" : `${w.object}'s`} invite?`,
+      body: `${w.subject} won't be able to rejoin. This also turns off the house's invite link, so anyone else you're inviting will need a new one.`,
+      confirmLabel: "Cancel invite",
+      cancelLabel: "Keep it",
+      tone: "danger",
+    });
+    if (ok && (await setInvited(p, false))) {
+      showToast({ message: `Invite cancelled. ${w.subject} can't rejoin.` });
     }
   }
 

@@ -3,29 +3,49 @@ import { createClient } from "@/lib/supabase/client";
 import { getSiteUrl } from "@/lib/env";
 
 /**
- * Invite links (migration 0046): only the house admin can make one, each is a
- * fresh random code, and it works for 10 minutes for anyone who taps it in
- * that time. After that the admin makes a new one.
+ * Invite links (migration 0065): only the house admin can make one, a house
+ * has one at a time, and it works for 7 days for anyone who taps it. It ends
+ * sooner if the admin turns it off, or anyone leaves or is removed.
  */
+export const INVITE_DAYS = 7;
+
+/** What the link arrives with. No countdown in it: people read messages late. */
+export function inviteMessage(houseName?: string) {
+  return `Join ${houseName ? `"${houseName}"` : "our house"} on HouseSync 🏠 We split rent, bills & chores on here:`;
+}
+
 export type Invite = {
   code: string;
-  /** Client-clock deadline (ms). Taken from the link's lifetime, not the
-   *  server's timestamp, so a phone with a wrong clock still counts down right. */
-  deadline: number;
+  /** When it stops working, by the server's clock. */
+  expiresAt: string;
+  /** Seconds left when the server answered, for phones whose clock is wrong. */
+  ttlSeconds: number;
 };
+
+/** What the database sends back for a link. Null when there isn't one. */
+export function readInvite(data: unknown): Invite | null {
+  const row = data as { code?: string; expires_at?: string; ttl_seconds?: number } | null;
+  if (!row?.code || !row.expires_at || typeof row.ttl_seconds !== "number") return null;
+  return { code: row.code, expiresAt: row.expires_at, ttlSeconds: row.ttl_seconds };
+}
 
 export function inviteUrl(code: string) {
   return `${getSiteUrl()}/house/join/${code}`;
 }
 
+/** The house's link: a new one, or the live one with a fresh 7 days. */
 export async function createInvite(houseId: string): Promise<Invite> {
-  const startedAt = Date.now();
   const { data, error } = await createClient().rpc("create_house_invite", { p_house_id: houseId });
   if (error) throw error;
-  const row = data as { code: string; ttl_seconds: number };
-  // Measured from BEFORE the request, so the countdown never runs past the
-  // server's own expiry.
-  return { code: row.code, deadline: startedAt + row.ttl_seconds * 1000 };
+  const invite = readInvite(data);
+  if (!invite) throw new Error("No invite link came back");
+  return invite;
+}
+
+/** Switches off every live link for the house. People already in stay in. */
+export async function turnOffInvites(houseId: string): Promise<void> {
+  const { error } = await createClient().rpc("turn_off_house_invites", { p_house_id: houseId });
+  if (error) throw error;
 }
 
 export type ShareResult = "shared" | "copied" | "cancelled" | "failed";
@@ -64,10 +84,4 @@ export async function shareInvite(
   } catch {
     return "failed";
   }
-}
-
-/** "9:41" for a countdown. */
-export function formatCountdown(ms: number) {
-  const s = Math.max(0, Math.ceil(ms / 1000));
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }

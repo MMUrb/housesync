@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { ACTIVE_HOUSE_COOKIE } from "@/lib/constants";
 import { HEX_COLOR, safeColor } from "@/lib/color";
+import { readInvite, type Invite } from "@/lib/invites";
 import type {
   AccountSettings,
   Activity,
@@ -380,6 +381,13 @@ export async function getRemovedHousemates(houseId: string): Promise<RemovedHous
     removedAt: r.departed_at as string,
     reinvitedAt: r.reinvited_at as string | null,
   }));
+}
+
+/** The house's live invite link. Only the admin gets an answer; null = none. */
+export async function getLiveInvite(houseId: string): Promise<Invite | null> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("get_live_house_invite", { p_house_id: houseId });
+  return error ? null : readInvite(data);
 }
 
 /** Someone who left or was removed while the house still counts them in. */

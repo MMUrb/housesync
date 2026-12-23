@@ -17,8 +17,8 @@ const GROUPS: Group[] = [
         a: (
           <>
             The house admin makes an invite link on the <strong>House</strong> tab and sends it
-            to them. Each link works for 10 minutes, for anyone who taps it in that time, so send
-            it straight away. Not the admin? Ask them for a link.
+            to them. One link works for everyone, for 7 days. The admin can turn it off at any
+            time, and it stops by itself if someone leaves the house. Not the admin? Ask them for the link.
           </>
         ),
       },

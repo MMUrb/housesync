@@ -32,7 +32,7 @@ export function RemoveHousemate({
       !(await confirmSheet({
         title: `Remove ${firstName} from ${houseName}?`,
         body:
-          `${firstName} will lose access straight away and can only rejoin if you invite them back.` +
+          `${firstName} will lose access straight away and can only rejoin if you invite them back. Your current invite link stops working too.` +
           (balanceNote ? ` They ${balanceNote}, which stays on the books.` : ""),
         confirmLabel: "Remove",
         tone: "danger",

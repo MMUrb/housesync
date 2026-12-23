@@ -7,7 +7,7 @@ import { lockScroll, onHardwareBack } from "@/lib/launchPrompts";
 // The message a house-less user sends whoever set up their house. Only that
 // person (the admin) can make invite links since 0046, from the House tab.
 const ASK_TEXT =
-  "Can you invite me to our house on HouseSync? Open the app, go to the House tab, tap Create invite link and send it to me. It only works for 10 minutes, so I'll open it straight away.";
+  "Can you invite me to our house on HouseSync? Open the app, go to the House tab and send me the invite link.";
 
 // Per session: "not now" (tapping outside, Back, Escape) asks again next time
 // the app opens. Per device and per account: "I'm setting up a new house".
@@ -137,7 +137,7 @@ export function JoinHousePrompt({
         </h2>
         <p className="mt-2 text-sm leading-relaxed text-slate-600">
           Bills, chores and the house chat all live inside a house. If your housemates already use
-          HouseSync, ask the person who set it up for an invite link. It works for 10 minutes.
+          HouseSync, ask the person who set it up to send you the invite link.
         </p>
         <button type="button" onClick={() => void ask()} className="btn-primary btn-block mt-5">
           {copied ? "Message copied. Paste it to them" : "Ask for an invite link"}

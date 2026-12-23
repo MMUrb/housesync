@@ -1,6 +1,7 @@
 import "server-only";
 import { createAdminClient, isAdminConfigured } from "@/lib/supabase/admin";
 import { emailLayout, escapeHtml, isEmailConfigured, sendEmail } from "@/lib/email";
+import { hideInviteCode } from "@/lib/hideInviteCode";
 
 // Central error sink. Writes to error_logs (shown in /hq-k4p9/errors) and, for
 // server errors, emails the admins — throttled to the first error in a 15-min
@@ -26,7 +27,7 @@ type LogInput = {
 
 function clip(v: unknown, max: number): string | null {
   if (v == null) return null;
-  const s = String(v);
+  const s = hideInviteCode(String(v));
   return s.length > max ? s.slice(0, max) : s;
 }
 

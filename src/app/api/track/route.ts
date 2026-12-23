@@ -4,6 +4,7 @@ import { createAdminClient, isAdminConfigured } from "@/lib/supabase/admin";
 import { ADMIN_BASE } from "@/lib/constants";
 import { rateLimit, clientIp } from "@/lib/rateLimit";
 import { uaPlatform, uaBrowser } from "@/lib/ua";
+import { hideInviteCode } from "@/lib/hideInviteCode";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -27,7 +28,7 @@ export async function POST(request: Request) {
     let referrer: string | null = null;
     try {
       const body = JSON.parse((await request.text()) || "{}");
-      if (typeof body.path === "string" && body.path) path = body.path.slice(0, 512);
+      if (typeof body.path === "string" && body.path) path = hideInviteCode(body.path).slice(0, 512);
       if (typeof body.referrer === "string" && body.referrer) referrer = body.referrer;
     } catch {
       /* malformed body — ignore */

@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { headers } from "next/headers";
 import "./globals.css";
 import { Analytics } from "@/components/Analytics";
-import { SpeedInsights } from "@vercel/speed-insights/next";
+import { PageSpeed } from "@/components/PageSpeed";
 import { ThemeWatcher } from "@/components/ThemeWatcher";
 import { SignupPlatformStamp } from "@/components/SignupPlatformStamp";
 import { ErrorReporter } from "@/components/ErrorReporter";
@@ -104,7 +104,7 @@ export default async function RootLayout({
         />
         {children}
         <Analytics />
-        <SpeedInsights />
+        <PageSpeed />
         <ThemeWatcher />
         <SignupPlatformStamp />
         <ErrorReporter />

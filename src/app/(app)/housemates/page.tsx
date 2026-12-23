@@ -3,6 +3,7 @@ import {
   getExpensesAndSplits,
   getHouseCategories,
   getDepartureReminders,
+  getLiveInvite,
   getRemovedHousemates,
   getSettlements,
   getVisiblePaymentDetails,
@@ -32,13 +33,14 @@ export default async function HousematesPage() {
   // Admin powers key off houses.created_by (it moves with an admin handover).
   const isAdmin = house.created_by === user.id;
   const memberIds = members.map((m) => m.user_id);
-  const [{ expenses, splits }, payMap, settlements, houseCats, removed, departures] = await Promise.all([
+  const [{ expenses, splits }, payMap, settlements, houseCats, removed, departures, liveInvite] = await Promise.all([
     getExpensesAndSplits(house.id),
     getVisiblePaymentDetails(),
     simplified ? getSettlements(house.id) : Promise.resolve([]),
     getHouseCategories(house.id),
     isAdmin ? getRemovedHousemates(house.id) : Promise.resolve([]),
     isAdmin ? getDepartureReminders(house.id, memberIds) : Promise.resolve([]),
+    isAdmin ? getLiveInvite(house.id) : Promise.resolve(null),
   ]);
   const adminName = members.find((m) => m.user_id === house.created_by)?.profile?.name ?? null;
   const firstNames = Object.fromEntries(
@@ -286,7 +288,13 @@ export default async function HousematesPage() {
               everything between you.
             </p>
           </div>
-          <InviteBox houseId={house.id} houseName={house.name} canCreate={isAdmin} adminName={adminName} />
+          <InviteBox
+            houseId={house.id}
+            houseName={house.name}
+            canCreate={isAdmin}
+            adminName={adminName}
+            current={liveInvite}
+          />
         </section>
       )}
 
@@ -392,13 +400,21 @@ export default async function HousematesPage() {
         </section>
       )}
 
-      {/* Invite */}
-      <section className="space-y-2">
-        <h2 className="px-1 text-sm font-semibold text-slate-900">Invite a housemate</h2>
-        <div className="card p-4">
-          <InviteBox houseId={house.id} houseName={house.name} canCreate={isAdmin} adminName={adminName} />
-        </div>
-      </section>
+      {/* Invite. A house of one already has it at the top of the page. */}
+      {members.length > 1 && (
+        <section className="space-y-2">
+          <h2 className="px-1 text-sm font-semibold text-slate-900">Invite a housemate</h2>
+          <div className="card p-4">
+            <InviteBox
+              houseId={house.id}
+              houseName={house.name}
+              canCreate={isAdmin}
+              adminName={adminName}
+              current={liveInvite}
+            />
+          </div>
+        </section>
+      )}
     </div>
   );
 }

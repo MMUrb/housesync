@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { InviteBox } from "@/components/house/InviteBox";
 import { showToast } from "@/components/app/Toast";
+import type { Invite } from "@/lib/invites";
 
 // "1" = the user closed the dashboard card; the House tab keeps the invite.
 // Per device on purpose: it's a layout preference, not house data.
@@ -17,11 +18,14 @@ export function SoloInvite({
   houseId,
   houseName,
   canCreate,
+  current,
 }: {
   houseId: string;
   houseName: string;
   /** Only the house admin can make invite links (0046). */
   canCreate: boolean;
+  /** The link that's already live, if there is one. */
+  current: Invite | null;
 }) {
   // null until mounted: localStorage isn't there during SSR.
   const [hidden, setHidden] = useState<boolean | null>(null);
@@ -109,7 +113,7 @@ export function SoloInvite({
           everything between you.
         </p>
       </div>
-      <InviteBox houseId={houseId} houseName={houseName} canCreate={canCreate} />
+      <InviteBox houseId={houseId} houseName={houseName} canCreate={canCreate} current={current} />
     </section>
   );
 }

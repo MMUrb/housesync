@@ -5,6 +5,7 @@ import {
   getBills,
   getChores,
   getDepartureReminders,
+  getLiveInvite,
   getExpensesAndSplits,
   getHouseCategories,
   getNotices,
@@ -64,6 +65,7 @@ export default async function DashboardPage() {
     shopping,
     settlements,
     departures,
+    liveInvite,
     pushElsewhere,
   ] = await Promise.all([
     getExpensesAndSplits(house.id),
@@ -76,6 +78,7 @@ export default async function DashboardPage() {
     getShoppingItems(house.id),
     simplified ? getSettlements(house.id) : Promise.resolve([]),
     isAdmin ? getDepartureReminders(house.id, members.map((m) => m.user_id)) : Promise.resolve([]),
+    isAdmin && members.length === 1 ? getLiveInvite(house.id) : Promise.resolve(null),
     hasPushSubscription(),
   ]);
 
@@ -275,7 +278,7 @@ export default async function DashboardPage() {
           it leads the page. Its corner x hides it here; the House tab keeps
           the invite for as long as the house has one member. */}
       {members.length === 1 && (
-        <SoloInvite houseId={house.id} houseName={house.name} canCreate={isAdmin} />
+        <SoloInvite houseId={house.id} houseName={house.name} canCreate={isAdmin} current={liveInvite} />
       )}
 
       {/* A rent day but no rent bill: rent is neither tracked nor reminded,
