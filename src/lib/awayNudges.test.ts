@@ -12,6 +12,7 @@ import { runAwayNudges } from "./awayNudges";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 // Just enough of the supabase-js query builder for runAwayNudges, over arrays.
+const at = (row: any, path: string) => path.split(".").reduce((v, k) => v?.[k], row);
 function fakeDb(tables: Record<string, any[]>) {
   const queried: string[] = [];
   const db = {
@@ -27,13 +28,13 @@ function fakeDb(tables: Record<string, any[]>) {
           counting = Boolean(opts?.count);
           return b;
         },
-        eq: (c: string, v: unknown) => ((rows = rows.filter((r) => r[c] === v)), b),
-        neq: (c: string, v: unknown) => ((rows = rows.filter((r) => r[c] != null && r[c] !== v)), b),
-        gt: (c: string, v: string) => ((rows = rows.filter((r) => r[c] != null && r[c] > v)), b),
-        gte: (c: string, v: string) => ((rows = rows.filter((r) => r[c] != null && r[c] >= v)), b),
-        lt: (c: string, v: string) => ((rows = rows.filter((r) => r[c] != null && r[c] < v)), b),
-        in: (c: string, vs: unknown[]) => ((rows = rows.filter((r) => vs.includes(r[c]))), b),
-        order: (c: string) => ((rows = rows.sort((x, y) => String(x[c]).localeCompare(String(y[c])))), b),
+        eq: (c: string, v: unknown) => ((rows = rows.filter((r) => at(r, c) === v)), b),
+        neq: (c: string, v: unknown) => ((rows = rows.filter((r) => at(r, c) != null && at(r, c) !== v)), b),
+        gt: (c: string, v: string) => ((rows = rows.filter((r) => at(r, c) != null && at(r, c) > v)), b),
+        gte: (c: string, v: string) => ((rows = rows.filter((r) => at(r, c) != null && at(r, c) >= v)), b),
+        lt: (c: string, v: string) => ((rows = rows.filter((r) => at(r, c) != null && at(r, c) < v)), b),
+        in: (c: string, vs: unknown[]) => ((rows = rows.filter((r) => vs.includes(at(r, c)))), b),
+        order: (c: string) => ((rows = rows.sort((x, y) => String(at(x, c)).localeCompare(String(at(y, c))))), b),
         limit: (n: number) => ((lim = n), b),
         then(resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) {
           const data = rows.slice(0, lim);
@@ -49,6 +50,7 @@ function fakeDb(tables: Record<string, any[]>) {
   return { db: db as any, queried };
 }
 
+const E4 = { house_id: "h2", paid_by: "u7", created_at: "2026-09-10T09:00:00.000Z" };
 const tables = () => ({
   profiles: [
     // 7 days away (last in 5 Oct): housemates have been busy since
@@ -85,8 +87,8 @@ const tables = () => ({
     { id: "m2", house_id: "h1", user_id: "u3", kind: "system", created_at: "2026-10-07T18:01:00.000Z" },
   ],
   expense_splits: [
-    { id: "s1", expense_id: "e4", user_id: "u6", amount_owed: 20, status: "unpaid" },
-    { id: "s2", expense_id: "e4", user_id: "u7", amount_owed: 20, status: "confirmed" },
+    { id: "s1", expense_id: "e4", user_id: "u6", amount_owed: 20, status: "unpaid", expenses: E4 },
+    { id: "s2", expense_id: "e4", user_id: "u7", amount_owed: 20, status: "confirmed", expenses: E4 },
   ],
   settlements: [],
 });
@@ -127,6 +129,15 @@ describe("runAwayNudges", () => {
     expect(u6.title).toBe("Flat 4 is waiting for you");
     expect(u6.body).toBe("You still owe Tom £20.00. Settle up in a couple of taps.");
     expect(u6.url).toBe("/housemates");
+  });
+
+  it("doesn't say someone owes money they've already marked paid", async () => {
+    vi.setSystemTime(new Date("2026-10-12T08:00:00Z"));
+    const t = tables();
+    t.expense_splits[0].status = "paid";
+    await runAwayNudges(fakeDb(t).db, Date.now() + 30_000);
+    const u6 = sent.find((s) => s.ids[0] === "u6")!.payload;
+    expect(u6.body).not.toContain("owe");
   });
 
   it("starts nobody new once the deadline has passed, and says so", async () => {

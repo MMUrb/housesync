@@ -3,10 +3,12 @@ import { NextResponse } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createAdminClient, isAdminConfigured } from "@/lib/supabase/admin";
 import { isEmailConfigured, sendEmail, emailLayout, escapeHtml } from "@/lib/email";
-import { computeBalances, splitEqually } from "@/lib/balances";
+import { splitEqually } from "@/lib/balances";
 import { formatDate, formatMoney, relativeDay } from "@/lib/format";
 import { getSiteUrl } from "@/lib/env";
 import { runNudges } from "@/lib/nudges";
+import { billChasePushes, type BillChase } from "@/lib/billChase";
+import { loadLedgers, netForReminder } from "@/lib/moneyCheck";
 import { runAwayNudges } from "@/lib/awayNudges";
 import { runChoreRota, type ChoreRotaResult } from "@/lib/choreNudges";
 import { sendPushToUsers, type PushPayload } from "@/lib/push";
@@ -314,7 +316,7 @@ export async function GET(request: Request) {
     for (const p of (profs ?? []) as any[]) profileById.set(p.id, { name: p.name, email: p.email });
     const { data: sets, error: setErr } = await supabase
       .from("account_settings")
-      .select("user_id, notify_email, notify_email_bills, notify_email_nudges")
+      .select("user_id, notify_email, notify_email_bills, notify_email_nudges, notify_push_bill")
       .in("user_id", part);
     if (setErr) {
       settingsFailed = true;
@@ -341,16 +343,7 @@ export async function GET(request: Request) {
   };
 
   // ---- 3. Money first: every bill's writes, notifications queued ----
-  type Chase = {
-    billId: string;
-    billTitle: string;
-    cycleId: string;
-    cycleDue: string;
-    payer: string;
-    currency: string;
-    members: string[];
-  };
-  const chases: Chase[] = [];
+  const chases: BillChase[] = [];
 
   for (const houseId of billHouses) {
     if (timeLeft() <= 0) {
@@ -396,6 +389,7 @@ export async function GET(request: Request) {
           //     morning's snapshot (reads batched after this loop).
           for (const cycle of chaseTargets(autoCycles, sched.laterLeads, today)) {
             chases.push({
+              houseId,
               billId: bill.id,
               billTitle: bill.title,
               cycleId: cycle.id,
@@ -694,54 +688,16 @@ export async function GET(request: Request) {
     }
   }
 
-  // Chase reads, batched: what's still unpaid on each chased cycle.
-  if (chases.length > 0) {
-    const byCycle = new Map(chases.map((c) => [c.cycleId, c]));
-    for (const part of chunks([...byCycle.keys()], CHUNK)) {
-      const { rows, error } = await readKeyset<{ id: string; expense_id: string; user_id: string; amount_owed: number }>(
-        (after) => {
-          let q = supabase
-            .from("expense_splits")
-            .select("id, expense_id, user_id, amount_owed")
-            .in("expense_id", part)
-            .eq("status", "unpaid")
-            .order("id", { ascending: true })
-            .limit(PAGE);
-          if (after) q = q.gt("id", after);
-          return q;
-        },
-      );
-      if (error) {
-        errors.push(`chase read failed: ${error}`);
-        continue;
-      }
-      // Part payments leave several rows per person: one push each.
-      const owed = new Map<string, Map<string, number>>();
-      for (const s of rows) {
-        const m = owed.get(s.expense_id) ?? new Map<string, number>();
-        m.set(s.user_id, (m.get(s.user_id) ?? 0) + Number(s.amount_owed));
-        owed.set(s.expense_id, m);
-      }
-      for (const [cycleId, perUser] of owed) {
-        const c = byCycle.get(cycleId);
-        if (!c) continue;
-        for (const [uid, amt] of perUser) {
-          if (uid === c.payer || !(amt > 0.004) || !c.members.includes(uid)) continue;
-          pushJob(
-            uid,
-            {
-              title: `${c.billTitle} is due ${relativeDay(c.cycleDue)}`,
-              body: `Your ${formatMoney(amt, c.currency)} to ${firstNameOf(c.payer)} is still unpaid.`,
-              url,
-              tag: `hs-bill-${c.billId}-${c.cycleDue}`,
-            },
-            `chase push ${c.billId}`,
-            1,
-          );
-        }
-      }
-    }
-  }
+  // Chases: whoever still owes on each chased cycle, after the money check
+  // (src/lib/moneyCheck.ts), so nobody who has paid is reminded.
+  const chased = await billChasePushes(supabase, chases, { siteUrl, today, nameOf: firstNameOf });
+  errors.push(...chased.errors.map((e) => `chase ${e}`));
+  for (const p of chased.pushes) pushJob(p.to, p.payload, p.label, 1);
+  // The nudges further down skip whoever was told their total here. Someone
+  // with "Bill requests" switched off won't get this one, so theirs still goes.
+  const reminded = new Set(
+    [...chased.asked].filter((key) => settingsById.get(key.split("|")[1])?.notify_push_bill !== false),
+  );
 
   // ---- 4. Notifications, most important first, a few at a time ----
   jobs.sort((a, b) => a.priority - b.priority);
@@ -766,7 +722,7 @@ export async function GET(request: Request) {
   let nudges: { nudged: number; errors: string[] } = { nudged: 0, errors: [] };
   if (timeLeft() > 3_000) {
     try {
-      nudges = await withTimeout(runNudges(supabase), Math.max(1_000, hardLeft() - 1_000), "nudges");
+      nudges = await withTimeout(runNudges(supabase, reminded), Math.max(1_000, hardLeft() - 1_000), "nudges");
     } catch (e) {
       nudges.errors.push(`nudges: ${e instanceof Error ? e.message : "failed"}`);
     }
@@ -802,44 +758,13 @@ export async function GET(request: Request) {
     const userIds = membersOf.get(houseId) ?? [];
     if (!house || userIds.length === 0) continue;
     try {
-      const { rows: expenses, error: expErr } = await readKeyset<{ id: string; paid_by: string | null }>((after) => {
-        let q = supabase
-          .from("expenses")
-          .select("id, paid_by")
-          .eq("house_id", houseId)
-          .order("id", { ascending: true })
-          .limit(PAGE);
-        if (after) q = q.gt("id", after);
-        return q;
-      });
-      if (expErr) throw new Error(`digest expenses read: ${expErr}`);
-      const splits: any[] = [];
-      for (const part of chunks(expenses.map((e) => e.id), CHUNK)) {
-        const { rows, error } = await readKeyset<{ id: string }>((after) => {
-          let q = supabase
-            .from("expense_splits")
-            .select("id, expense_id, user_id, amount_owed, status")
-            .in("expense_id", part)
-            .order("id", { ascending: true })
-            .limit(PAGE);
-          if (after) q = q.gt("id", after);
-          return q;
-        });
-        if (error) throw new Error(`digest splits read: ${error}`);
-        splits.push(...rows);
-      }
-      // Settlements (simplified settle mode) shift net positions; without them
-      // the nudge would chase money that's already been paid via a reroute.
-      // If that read fails we skip this house's nudges rather than email
-      // balances we know are missing a piece.
-      const { data: setts, error: settErr } = await supabase
-        .from("settlements")
-        .select("*")
-        .eq("house_id", houseId);
-      if (settErr) throw new Error(`digest settlements read: ${settErr.message}`);
-      const balances = computeBalances(expenses as any, splits as any, userIds[0], (setts ?? []) as any);
+      // If the records can't be read, skip the house rather than email a
+      // balance that might be wrong.
+      const { ledgers, errors: readErrs } = await loadLedgers(supabase, [houseId]);
+      const ledger = ledgers.get(houseId);
+      if (!ledger) throw new Error(readErrs[0] ?? "records not read");
       for (const uid of userIds) {
-        const net = balances.netByUser[uid] ?? 0;
+        const net = netForReminder(ledger, uid);
         if (net >= -0.5) continue; // only nudge people who actually owe
         const r = recipient(uid, "notify_email_nudges");
         if (!r) continue;

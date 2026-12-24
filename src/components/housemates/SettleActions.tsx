@@ -4,6 +4,7 @@ import { remindHousemate, remindToast } from "@/lib/remind";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import { errorText, NO_ANSWER } from "@/lib/errorText";
 import { showToast } from "@/components/app/Toast";
 import { confirmSheet } from "@/components/app/ConfirmSheet";
 import { formatMoney } from "@/lib/format";
@@ -607,7 +608,7 @@ function PersonSheet({
   }, []);
 
   function friendlyPayError(err: unknown): string {
-    const msg = err instanceof Error ? err.message : String(err ?? "");
+    const msg = errorText(err);
     if (msg.includes("pay_more_than_owed")) {
       router.refresh();
       return "That's more than you owe them now. Refreshing…";
@@ -615,6 +616,8 @@ function PersonSheet({
     if (msg.includes("pay_itemised") || /schema cache|does not exist/i.test(msg)) {
       return "Paying needs the latest app update. Try again in a minute.";
     }
+    // It may have saved, and a second try would mark another part as paid.
+    if (msg === NO_ANSWER) return "Couldn't reach HouseSync. Check what's left when you're back online, then try again.";
     return msg || "Something went wrong.";
   }
 

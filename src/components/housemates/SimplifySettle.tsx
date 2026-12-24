@@ -4,6 +4,7 @@ import { remindHousemate, remindToast } from "@/lib/remind";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import { errorText } from "@/lib/errorText";
 import { showToast } from "@/components/app/Toast";
 import { confirmSheet } from "@/components/app/ConfirmSheet";
 import { formatMoney } from "@/lib/format";
@@ -24,7 +25,7 @@ type PayInfo = NonNullable<SettleVM["pay"]>;
 
 /** Friendly copy for the DB guard errors raised by migration 0039. */
 function friendlyError(err: unknown): string {
-  const msg = err instanceof Error ? err.message : String(err ?? "");
+  const msg = errorText(err);
   if (msg.includes("settlement_requires_simplified"))
     return "This house isn't using simplified settle up any more. Refreshing…";
   if (msg.includes("settle_mode_")) return "The house settings changed underneath you. Refreshing…";

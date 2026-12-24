@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { sendPushToUsers } from "@/lib/push";
-import { computeBalances } from "@/lib/balances";
+import { loadLedgers, netForReminder, waitingOnConfirm } from "@/lib/moneyCheck";
 import { firstName } from "@/lib/format";
 import { awayWindow, composeAwayPush, type AwayState } from "@/lib/awayPush";
 
@@ -167,6 +167,7 @@ export async function runAwayNudges(
       expensesBy: byCount(pick.exp),
       messagesBy: byCount(pick.msg),
       net: 0,
+      toConfirm: 0,
       onlyOther: others.length === 1 ? nameOf(others[0]) : null,
       memberCount: members.length,
       addedThisMonth: 0,
@@ -174,29 +175,11 @@ export async function runAwayNudges(
     if (pick.total > 0) return state; // the activity version doesn't need the rest
 
     // Nothing new: is money still open (the same source as the Monday digest)?
-    const expenses = await readAllPages((after) => {
-      let q = db.from("expenses").select("id, paid_by").eq("house_id", pick.houseId).order("id", { ascending: true }).limit(PAGE);
-      if (after) q = q.gt("id", after);
-      return q;
-    });
-    const splits: any[] = [];
-    for (const part of chunks(expenses.map((x: any) => x.id), CHUNK)) {
-      splits.push(
-        ...(await readAllPages((after) => {
-          let q = db
-            .from("expense_splits")
-            .select("id, expense_id, user_id, amount_owed, status")
-            .in("expense_id", part)
-            .order("id", { ascending: true })
-            .limit(PAGE);
-          if (after) q = q.gt("id", after);
-          return q;
-        })),
-      );
-    }
-    const { data: setts, error: settErr } = await db.from("settlements").select("*").eq("house_id", pick.houseId);
-    if (settErr) throw new Error(`away settlements: ${settErr.message}`);
-    state.net = computeBalances(expenses as any, splits as any, userId, (setts ?? []) as any).netByUser[userId] ?? 0;
+    const { ledgers, errors: readErrs } = await loadLedgers(db, [pick.houseId]);
+    const ledger = ledgers.get(pick.houseId);
+    if (!ledger) throw new Error(readErrs[0] ?? "records not read");
+    state.net = netForReminder(ledger, userId);
+    state.toConfirm = waitingOnConfirm(ledger, userId);
 
     const { count, error: monthErr } = await db
       .from("expenses")

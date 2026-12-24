@@ -20,6 +20,8 @@ export type AwayState = {
   messagesBy: { name: string | null; count: number }[];
   /** This person's net in the house: negative means they owe. */
   net: number;
+  /** Payments to them waiting on their confirm. */
+  toConfirm: number;
   /** The other member's first name, when the house has exactly two. */
   onlyOther: string | null;
   memberCount: number;
@@ -57,6 +59,14 @@ export function composeAwayPush(s: AwayState): PushPayload {
     return {
       title: waiting,
       body: `You still owe ${s.onlyOther ? `${s.onlyOther} ` : ""}${amount}. Settle up in a couple of taps.`,
+      url: "/housemates",
+      tag: TAG,
+    };
+  }
+  if (s.toConfirm > 0) {
+    return {
+      title: waiting,
+      body: `${formatMoney(s.toConfirm, s.currency)} is waiting for you to confirm. Tap to check it's arrived.`,
       url: "/housemates",
       tag: TAG,
     };

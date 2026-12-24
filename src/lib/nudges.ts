@@ -2,6 +2,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { sendPushToUsers } from "@/lib/push";
 import { formatMoney } from "@/lib/format";
 import { getSiteUrl } from "@/lib/env";
+import { loadLedgers, shareStillOpen, stillToPay } from "@/lib/moneyCheck";
+import { chaseKey } from "@/lib/billChase";
 
 // Money-in-limbo nudges, run from the daily reminders cron (one Vercel cron,
 // no extra slot needed). Two kinds:
@@ -16,6 +18,9 @@ import { getSiteUrl } from "@/lib/env";
 // skipped: each debt's date matches on exactly one calendar day. The one
 // remaining way to double-send is running the job twice on the same day, so
 // never trigger the cron manually in production.
+// In a Simplified house a share stays "unpaid" until the whole house is
+// square, so the share's own status is never enough: moneyCheck decides who
+// still owes, and the push says the amount the House tab shows.
 // One push per person per run: confirm-nudges beat unpaid-nudges, debts
 // aggregate per currency, and both kinds respect the existing "payments"
 // push toggle (notify_push_paid).
@@ -56,8 +61,10 @@ async function readAllPages(
   return { rows, error: "pagination limit reached" };
 }
 
+/** `asked`: people a bill reminder already told their Simplified total today. */
 export async function runNudges(
   db: SupabaseClient,
+  asked: ReadonlySet<string> = new Set(),
 ): Promise<{ nudged: number; errors: string[] }> {
   const errors: string[] = [];
   const url = `${getSiteUrl()}/housemates`;
@@ -85,7 +92,9 @@ export async function runNudges(
   const { rows: unpaidRows, error: unpaidErr } = await readAllPages((after) => {
     let q = db
       .from("expense_splits")
-      .select("id, user_id, amount_owed, expenses!inner(paid_by, nudge_on, currency:houses(currency))")
+      .select(
+        "id, user_id, amount_owed, expenses!inner(id, house_id, paid_by, nudge_on, currency:houses(currency, settle_mode))",
+      )
       .eq("status", "unpaid")
       .eq("expenses.nudge_on", dayUTC(0))
       .order("id", { ascending: true })
@@ -124,12 +133,29 @@ export async function runNudges(
     hasConfirm.add(exp.paid_by as string);
     add(exp.paid_by, "confirm", amount, r.user_id as string, exp.currency?.currency ?? "GBP");
   }
+  const simplified = (r: any) => r.expenses?.currency?.settle_mode === "simplified";
+  const { ledgers, errors: ledgerErrs } = await loadLedgers(
+    db,
+    unpaidRows.filter(simplified).map((r) => r.expenses.house_id as string),
+  );
+  errors.push(...ledgerErrs.map((e) => `nudges ${e}`));
+  const counted = new Set<string>(); // Simplified: one total per person per house
   for (const r of unpaidRows) {
     const exp = r.expenses;
     if (!exp?.paid_by || exp.paid_by === r.user_id) continue;
     if (hasConfirm.has(r.user_id as string)) continue; // confirm wins today
     const amount = Number(r.amount_owed);
     if (!(amount > 0)) continue;
+    if (simplified(r)) {
+      const uid = r.user_id as string;
+      const key = chaseKey(exp.house_id, uid);
+      const ledger = ledgers.get(exp.house_id);
+      if (!ledger || counted.has(key) || asked.has(key)) continue;
+      if (!shareStillOpen(ledger, uid, exp.id)) continue; // already paid
+      counted.add(key);
+      for (const p of stillToPay(ledger, uid)) add(uid, "unpaid", p.amount, p.to, exp.currency?.currency ?? "GBP");
+      continue;
+    }
     add(r.user_id, "unpaid", amount, exp.paid_by as string, exp.currency?.currency ?? "GBP");
   }
 

@@ -7,6 +7,7 @@ const base: AwayState = {
   expensesBy: [],
   messagesBy: [],
   net: 0,
+  toConfirm: 0,
   onlyOther: null,
   memberCount: 3,
   addedThisMonth: 2,
@@ -33,6 +34,13 @@ describe("awayWindow", () => {
 });
 
 describe("composeAwayPush", () => {
+  it("asks them to check a payment before saying anything is still owed", () => {
+    const p = composeAwayPush({ ...base, net: 12, toConfirm: 40, onlyOther: "Sam" });
+    expect(p.body).toBe("£40.00 is waiting for you to confirm. Tap to check it's arrived.");
+    expect(p.url).toBe("/housemates");
+    expect(composeAwayPush({ ...base, net: -5, toConfirm: 40 }).body).toContain("You still owe £5.00");
+  });
+
   it("leads with what happened while they were away", () => {
     const p = composeAwayPush({
       ...base,
