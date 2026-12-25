@@ -49,8 +49,8 @@ export default async function LandingPage() {
               Stop arguing about house bills.
             </h1>
             <p className="mt-4 max-w-md text-lg text-slate-600">
-              HouseSync helps housemates split rent, bills, groceries and chores in one simple place
-              , without the awkward money chats.
+              HouseSync helps housemates split rent, bills, groceries and chores in one simple place,
+              without the awkward money chats.
             </p>
             <div className="mt-7 flex flex-wrap gap-3">
               <Link href="/login" className="btn-primary px-5 py-3 text-base">
