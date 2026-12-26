@@ -36,8 +36,8 @@ export interface SimplifyVM {
   houseId: string;
   currentUserId: string;
   currency: string;
-  /** My outgoing transfers from the plan (what I still need to pay). */
-  myOut: { toId: string; name: string; color: string; amount: number; pay: PayInfo }[];
+  /** My outgoing transfers from the plan (what I still need to pay). payId: see lib/payId.ts. */
+  myOut: { payId: string; toId: string; name: string; color: string; amount: number; pay: PayInfo }[];
   /** Plan transfers coming my way (what others still owe me). */
   myIn: { fromId: string; name: string; color: string; amount: number }[];
   /** My pending settlements awaiting the recipient's confirm (undoable). */
@@ -63,6 +63,12 @@ export interface SimplifyVM {
   square: boolean;
 }
 
+// A payment has been recorded that this screen hasn't shown yet. Kept outside
+// the component: changing tab throws the component and its refresh away, and
+// coming back shows the old amount from the 30-second page cache, where a
+// second tap would record the payment again.
+let unseen = false;
+
 export function SimplifySettle(vm: SimplifyVM) {
   const router = useRouter();
   const supabase = createClient();
@@ -78,12 +84,25 @@ export function SimplifySettle(vm: SimplifyVM) {
   const [nudging, setNudging] = useState<string | null>(null);
   const [nudged, setNudged] = useState<string[]>([]);
   const healed = useRef(false);
-  // Idempotency key for the in-flight payment: a retry after a timed-out
-  // request reuses the same id, so a payment that actually landed can never
-  // be recorded twice. Cleared once the server confirms it.
-  const payKey = useRef<{ key: string; id: string } | null>(null);
+  // The payment this screen sent last without hearing back. If the database
+  // says it already has that one, our first try landed and only the answer was lost.
+  const unheard = useRef<string | null>(null);
 
   const [catching, catchUp] = useTransition();
+  const [behind, setBehind] = useState(unseen);
+  const wasCatching = useRef(false);
+  useEffect(() => {
+    if (unseen) catchUp(() => router.refresh());
+    // Once, when the screen opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    if (wasCatching.current && !catching) {
+      unseen = false;
+      setBehind(false);
+    }
+    wasCatching.current = catching;
+  }, [catching]);
   const { currency } = vm;
 
   /**
@@ -126,17 +145,15 @@ export function SimplifySettle(vm: SimplifyVM) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [vm.sweepDue]);
 
-  async function pay(toId: string, name: string, amount: number): Promise<void> {
+  async function pay(settlementId: string, toId: string, name: string, amount: number): Promise<void> {
     setError(null);
     setPartError(null);
     setLoading(`pay:${toId}`);
     void haptic("light");
     try {
-      const key = `${toId}:${amount}`;
-      if (!payKey.current || payKey.current.key !== key) {
-        payKey.current = { key, id: crypto.randomUUID() };
-      }
-      const settlementId = payKey.current.id;
+      const attempt = `${settlementId}:${amount}`;
+      const retry = unheard.current === attempt;
+      unheard.current = attempt;
       const { error } = await supabase.from("settlements").insert({
         id: settlementId,
         house_id: vm.houseId,
@@ -145,10 +162,13 @@ export function SimplifySettle(vm: SimplifyVM) {
         amount,
         status: "pending",
       });
-      // 23505 = unique_violation on the id: the earlier attempt landed after
-      // all, so this retry is a success, not a second payment.
+      // 23505 = unique_violation on the id. Our own retry: the first try landed
+      // after all, so this is a success. Anything else: this screen is out of
+      // date, and the payment it's offering has already been recorded.
+      if (error?.code === "23505" && !retry) throw new Error("That payment is already recorded. Refreshing…");
       if (error && error.code !== "23505") throw error;
-      payKey.current = null;
+      unheard.current = null;
+      unseen = true;
       await supabase.from("activity").insert({
         house_id: vm.houseId,
         user_id: vm.currentUserId,
@@ -177,7 +197,7 @@ export function SimplifySettle(vm: SimplifyVM) {
     } catch (err) {
       const msg = friendlyError(err);
       setError(msg);
-      if (msg.endsWith("Refreshing…")) router.refresh();
+      if (msg.endsWith("Refreshing…")) catchUp(() => router.refresh());
     } finally {
       setLoading("");
     }
@@ -320,7 +340,7 @@ export function SimplifySettle(vm: SimplifyVM) {
 
   // Off until the screen has caught up as well: the old amount is still
   // showing until then, and a second tap would record it twice.
-  const busy = loading !== "" || catching;
+  const busy = loading !== "" || catching || behind;
   const nothingForMe =
     vm.myOut.length === 0 && vm.myIn.length === 0 && vm.pendingOut.length === 0 && vm.pendingIn.length === 0;
 
@@ -382,7 +402,7 @@ export function SimplifySettle(vm: SimplifyVM) {
                       .input class etc., and this card must read the same in
                       both themes. */}
                   <button
-                    onClick={() => pay(t.toId, t.name, t.amount)}
+                    onClick={() => pay(t.payId, t.toId, t.name, t.amount)}
                     disabled={busy}
                     className="btn btn-block mt-2 bg-[#ffffff] text-[#4f31bd] hover:bg-[#f2f1ff]"
                   >
@@ -413,7 +433,7 @@ export function SimplifySettle(vm: SimplifyVM) {
                               setPartError(`Enter an amount up to ${formatMoney(t.amount, currency)}.`);
                               return;
                             }
-                            void pay(t.toId, t.name, n);
+                            void pay(t.payId, t.toId, t.name, n);
                           }}
                           disabled={busy}
                           className="btn shrink-0 bg-white/20 text-white hover:bg-white/30"

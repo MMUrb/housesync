@@ -18,6 +18,7 @@ import { Avatar } from "@/components/Avatar";
 import { InviteBox } from "@/components/house/InviteBox";
 import { SettleActions, type SettleVM } from "@/components/housemates/SettleActions";
 import { SimplifySettle } from "@/components/housemates/SimplifySettle";
+import { payId } from "@/lib/payId";
 import { RemovedHousemates } from "@/components/housemates/RemovedHousemates";
 import { DepartureReminders } from "@/components/housemates/DepartureReminders";
 import { IconBroom, IconCart } from "@/components/icons";
@@ -209,6 +210,7 @@ export default async function HousematesPage() {
         myOut: plan
           .filter((t) => t.from === me)
           .map((t) => ({
+            payId: payId(house.id, me, t.to, settlements),
             toId: t.to,
             name: profileOf(t.to)?.name ?? "Housemate",
             color: profileOf(t.to)?.avatar_color ?? "#6f53f5",

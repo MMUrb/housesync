@@ -191,6 +191,9 @@ notify pgrst, 'reload schema';
 select
   not has_function_privilege('anon', 'public.rate_limit_hit(text, integer, integer)', 'execute')
     and not has_function_privilege('authenticated', 'public.rate_limit_hit(text, integer, integer)', 'execute')
-    and has_function_privilege('service_role', 'public.rate_limit_hit(text, integer, integer)', 'execute') as limits_are_safe,
-  (select count(*) from pg_trigger where tgname in ('trg_guard_expense_bill_house_insert', 'trg_guard_expense_bill_house_update')) = 2 as bills_are_safe,
+    and has_function_privilege('service_role', 'public.rate_limit_hit(text, integer, integer)', 'execute')
+    and not has_function_privilege('anon', 'public.seed_house_categories(uuid)', 'execute')
+    and not has_function_privilege('authenticated', 'public.seed_house_categories(uuid)', 'execute') as limits_are_safe,
+  (select count(*) from pg_trigger where tgname in ('trg_guard_expense_bill_house_insert', 'trg_guard_expense_bill_house_update')) = 2
+    and not exists (select 1 from public.expenses e join public.recurring_bills b on b.id = e.bill_id where b.house_id <> e.house_id) as bills_are_safe,
   position('settle_mode' in pg_get_functiondef('public.settle_sweep(uuid)'::regprocedure)) > 0 as tidy_up_is_safe;

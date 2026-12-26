@@ -42,8 +42,9 @@ export async function POST(request: Request) {
     .eq("house_id", houseId);
   const ids = (members ?? []).map((m) => m.user_id as string);
   if (!ids.includes(user.id)) return NextResponse.json({ error: "Not a member." }, { status: 403 });
-  // Far more than anyone chatting needs: it stops somebody flooding a housemate's phone.
-  if (!(await rateLimit(`push-notify:${user.id}`, 60, 10 * 60))) return NextResponse.json({ error: "Too many." }, { status: 429 });
+  // Far more than anyone needs: it stops somebody flooding a housemate's phone.
+  // Chat is counted by itself, so a busy evening can't use up "paid you £200".
+  if (!(await rateLimit(`push-notify:${type === "message" ? "chat" : "other"}:${user.id}`, 60, 10 * 60))) return NextResponse.json({ error: "Too many." }, { status: 429 });
 
   const [{ data: prof }, { data: house }] = await Promise.all([
     supabase.from("profiles").select("name").eq("id", user.id).maybeSingle(),
