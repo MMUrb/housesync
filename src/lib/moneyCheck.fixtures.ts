@@ -62,12 +62,16 @@ export const settlement = (o: {
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** The strict stand-in database (fakeDb.fixtures.ts), filled from share() rows. */
-export function fakeLedgerDb(data: { houses: TestHouse[]; shares: any[]; settlements?: any[]; fail?: string[] }) {
+export function fakeLedgerDb(data: { houses: TestHouse[]; shares: any[]; settlements?: any[]; fail?: string[]; notLiving?: string[] }) {
   const people = new Set<string>();
+  const living = new Set<string>(); // "house|person": everybody on a cost, bar notLiving
   const expenses = new Map<string, any>();
   for (const s of data.shares) {
-    people.add(s.user_id);
-    if (s.expenses.paid_by) people.add(s.expenses.paid_by);
+    for (const who of [s.user_id, s.expenses.paid_by]) {
+      if (!who) continue;
+      people.add(who);
+      if (!data.notLiving?.includes(who)) living.add(`${s.expenses.house_id}|${who}`);
+    }
     expenses.set(s.expenses.id, s.expenses);
   }
   return fakeDb(
@@ -76,6 +80,7 @@ export function fakeLedgerDb(data: { houses: TestHouse[]; shares: any[]; settlem
       expenses: [...expenses.values()],
       expense_splits: data.shares,
       settlements: data.settlements ?? [],
+      house_members: [...living].map((k, i) => ({ id: `m${i}`, house_id: k.split("|")[0], user_id: k.split("|")[1], role: "member", joined_at: "2026-09-01T00:00:00Z" })),
       profiles: [...people].map((id) => ({ id, name: cap(id) })),
     },
     { fail: data.fail },

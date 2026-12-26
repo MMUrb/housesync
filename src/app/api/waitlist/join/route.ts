@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createAdminClient, isAdminConfigured } from "@/lib/supabase/admin";
 import { isEmailConfigured, sendWaitlistEmail } from "@/lib/email";
 import { rateLimit, clientIp } from "@/lib/rateLimit";
+import { isWaitlistActive } from "@/lib/waitlist";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -9,6 +10,10 @@ export const dynamic = "force-dynamic";
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export async function POST(request: Request) {
+  // HouseSync is open, so there is no list to join: without this, a stranger
+  // could still have an email sent to any address they typed.
+  if (!isWaitlistActive()) return NextResponse.json({ error: "HouseSync is open now. You can sign up straight away." }, { status: 410 });
+
   let email = "";
   let replaces = "";
   try {

@@ -6,6 +6,7 @@ import { cert, getApp, getApps, initializeApp, type App } from "firebase-admin/a
 import { getMessaging } from "firebase-admin/messaging";
 import { createAdminClient, isAdminConfigured } from "@/lib/supabase/admin";
 import { isPushServiceEndpoint } from "@/lib/pushEndpoint";
+import { inAppPath } from "@/lib/pushPath";
 
 // Unified push sender: fans a notification out to every device a set of users
 // has opted in on — browsers/PWA via Web Push (VAPID), the Android app via FCM.
@@ -188,10 +189,11 @@ function sendApns(
 
 export async function sendPushToUsers(
   userIds: string[],
-  payload: PushPayload,
+  message: PushPayload,
   prefColumn?: PushPrefColumn,
 ): Promise<void> {
   if (!isAdminConfigured || userIds.length === 0) return;
+  const payload: PushPayload = { ...message, url: inAppPath(message.url) };
   try {
     const db = createAdminClient();
 

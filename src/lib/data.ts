@@ -23,6 +23,7 @@ import type {
   Settlement,
   ShoppingItem,
 } from "@/lib/types";
+import { everyRow, PAGE_ROWS } from "@/lib/pages";
 
 /** The currently signed-in auth user (deduped per request). */
 export const getUser = cache(async () => {
@@ -237,15 +238,17 @@ export function memberName(members: MemberWithProfile[], userId: string | null):
 // House-scoped queries
 // ---------------------------------------------------------------------------
 
+const descending = (a: string | null, b: string | null) => ((a ?? "") < (b ?? "") ? 1 : (a ?? "") > (b ?? "") ? -1 : 0);
+
 export async function getExpenses(houseId: string): Promise<Expense[]> {
   const supabase = await createClient();
-  const { data } = await supabase
-    .from("expenses")
-    .select("*")
-    .eq("house_id", houseId)
-    .order("date", { ascending: false })
-    .order("created_at", { ascending: false });
-  return (data ?? []) as Expense[];
+  const rows = await everyRow<Expense>((after) => {
+    let q = supabase.from("expenses").select("*").eq("house_id", houseId).order("id", { ascending: true }).limit(PAGE_ROWS);
+    if (after) q = q.gt("id", after);
+    return q;
+  });
+  // Newest first, as before.
+  return rows.sort((a, b) => descending(a.date, b.date) || descending(a.created_at, b.created_at));
 }
 
 export async function getSplitsForExpenses(expenseIds: string[]): Promise<ExpenseSplit[]> {
@@ -258,11 +261,16 @@ export async function getSplitsForExpenses(expenseIds: string[]): Promise<Expens
 /** All splits for a house in a single query (joins through expenses). */
 export async function getSplitsForHouse(houseId: string): Promise<ExpenseSplit[]> {
   const supabase = await createClient();
-  const { data } = await supabase
-    .from("expense_splits")
-    .select("*, expenses!inner(house_id)")
-    .eq("expenses.house_id", houseId);
-  const rows = (data ?? []) as Array<ExpenseSplit & { expenses?: unknown }>;
+  const rows = await everyRow<ExpenseSplit & { expenses?: unknown }>((after) => {
+    let q = supabase
+      .from("expense_splits")
+      .select("*, expenses!inner(house_id)")
+      .eq("expenses.house_id", houseId)
+      .order("id", { ascending: true })
+      .limit(PAGE_ROWS);
+    if (after) q = q.gt("id", after);
+    return q;
+  });
   // Strip the nested join object so callers get clean ExpenseSplit rows.
   return rows.map(({ expenses, ...rest }) => rest as ExpenseSplit);
 }
@@ -342,12 +350,12 @@ export async function getShoppingItems(houseId: string): Promise<ShoppingItem[]>
 /** All settlement rows for a house (simplified settle mode), oldest first. */
 export async function getSettlements(houseId: string): Promise<Settlement[]> {
   const supabase = await createClient();
-  const { data } = await supabase
-    .from("settlements")
-    .select("*")
-    .eq("house_id", houseId)
-    .order("created_at", { ascending: true });
-  return (data ?? []) as Settlement[];
+  const rows = await everyRow<Settlement>((after) => {
+    let q = supabase.from("settlements").select("*").eq("house_id", houseId).order("id", { ascending: true }).limit(PAGE_ROWS);
+    if (after) q = q.gt("id", after);
+    return q;
+  });
+  return rows.sort((a, b) => descending(b.created_at, a.created_at));
 }
 
 /** Someone the house admin removed (migration 0046). name/avatar are a

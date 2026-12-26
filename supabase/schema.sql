@@ -981,6 +981,12 @@ begin
 end;
 $$;
 
+-- Only the server counts tries, and only the new-house trigger seeds categories (0073).
+revoke all on function public.rate_limit_hit(text, integer, integer) from public, anon, authenticated;
+grant execute on function public.rate_limit_hit(text, integer, integer) to service_role;
+revoke all on function public.seed_house_categories(uuid) from public, anon, authenticated;
+grant execute on function public.seed_house_categories(uuid) to service_role;
+
 -- --- Live house data + noticeboard via Realtime (0024 + 0027) --------------
 -- messages was already added to the publication above (0001); add the rest so a
 -- change by one housemate streams to everyone.

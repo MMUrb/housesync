@@ -14,6 +14,7 @@ const ALERT_EMAILS = (process.env.ADMIN_EMAILS ?? "")
   .filter(Boolean);
 
 const ALERT_WINDOW_MS = 15 * 60 * 1000;
+const URGENT = new Set(["cron-reminders-engine"]);
 
 type LogInput = {
   source: "server" | "client";
@@ -50,11 +51,15 @@ export async function logError(input: LogInput): Promise<void> {
     // Email alert for server errors only, and only the first of a burst.
     if (input.source === "server" && isEmailConfigured && ALERT_EMAILS.length > 0) {
       const since = new Date(Date.now() - ALERT_WINDOW_MS).toISOString();
-      const { count } = await admin
+      let recent = admin
         .from("error_logs")
         .select("id", { count: "exact", head: true })
         .eq("source", "server")
         .gte("created_at", since);
+      // Rent that wasn't sent always gets its own alert, whatever else went
+      // wrong that morning.
+      if (input.digest && URGENT.has(input.digest)) recent = recent.eq("digest", input.digest);
+      const { count } = await recent;
       if ((count ?? 0) <= 1) {
         const body = `
           <h1 style="font-size:18px;margin:0 0 10px">HouseSync server error</h1>

@@ -1,7 +1,7 @@
 "use client";
 
 import { remindHousemate, remindToast } from "@/lib/remind";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { errorText } from "@/lib/errorText";
@@ -83,6 +83,7 @@ export function SimplifySettle(vm: SimplifyVM) {
   // be recorded twice. Cleared once the server confirms it.
   const payKey = useRef<{ key: string; id: string } | null>(null);
 
+  const [catching, catchUp] = useTransition();
   const { currency } = vm;
 
   /**
@@ -167,7 +168,7 @@ export function SimplifySettle(vm: SimplifyVM) {
       });
       setPartFor(null);
       setPartAmount("");
-      router.refresh();
+      catchUp(() => router.refresh());
       showToast({
         message: `Marked ${formatMoney(amount, currency)} as paid to ${name}`,
         actionLabel: "Undo",
@@ -317,7 +318,9 @@ export function SimplifySettle(vm: SimplifyVM) {
     showToast({ message: remindToast(result, name) });
   }
 
-  const busy = loading !== "";
+  // Off until the screen has caught up as well: the old amount is still
+  // showing until then, and a second tap would record it twice.
+  const busy = loading !== "" || catching;
   const nothingForMe =
     vm.myOut.length === 0 && vm.myIn.length === 0 && vm.pendingOut.length === 0 && vm.pendingIn.length === 0;
 

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient, isAdminConfigured } from "@/lib/supabase/admin";
 import { sendPushToUsers } from "@/lib/push";
+import { rateLimit } from "@/lib/rateLimit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -86,6 +87,9 @@ export async function POST(request: Request) {
       .neq("status", "confirmed"),
   ]);
   const needsAdjusting = [portions, pays, owes, owed].some((r) => (r.count ?? 0) > 0);
+
+  // Told once: repeat calls would set the admin's phone off over and over.
+  if (!(await rateLimit(`left:${houseId}:${user.id}`, 1, 10 * 60))) return NextResponse.json({ ok: true });
 
   const who = (dep?.name as string | null)?.trim() || "A housemate";
   await sendPushToUsers(

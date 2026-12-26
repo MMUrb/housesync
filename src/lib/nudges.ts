@@ -74,7 +74,7 @@ export async function runNudges(
   const { rows: claimRows, error: claimErr } = await readAllPages((after) => {
     let q = db
       .from("expense_splits")
-      .select("id, user_id, amount_owed, paid_at, expenses!inner(paid_by, currency:houses(currency))")
+      .select("id, user_id, amount_owed, paid_at, expenses!inner(house_id, paid_by, currency:houses(currency))")
       .eq("status", "paid")
       .gte("paid_at", `${dayUTC(CLAIM_DAYS)}T00:00:00Z`)
       .lt("paid_at", `${dayUTC(CLAIM_DAYS - 1)}T00:00:00Z`)
@@ -104,6 +104,26 @@ export async function runNudges(
   });
   if (unpaidErr) errors.push(`nudges unpaid query: ${unpaidErr}`);
 
+  // Only people who live in that house now. Anybody can write a cost in their
+  // own house with somebody else's id on it, and that must never become a
+  // message from HouseSync to a stranger.
+  const lives = new Set<string>();
+  const houseIds = [...new Set([...claimRows, ...unpaidRows].map((r) => r.expenses?.house_id as string).filter(Boolean))];
+  let membersOk = true;
+  for (let i = 0; i < houseIds.length && membersOk; i += 100) {
+    const { rows, error } = await readAllPages((after) => {
+      let q = db.from("house_members").select("id, house_id, user_id").in("house_id", houseIds.slice(i, i + 100)).order("id", { ascending: true }).limit(PAGE);
+      if (after) q = q.gt("id", after);
+      return q;
+    });
+    if (error) {
+      errors.push(`nudges members query: ${error}`);
+      membersOk = false; // can't tell who lives where, so nobody is messaged
+    }
+    for (const m of rows) lives.add(`${m.house_id}|${m.user_id}`);
+  }
+  const livesThere = (houseId: string, userId: string) => membersOk && lives.has(`${houseId}|${userId}`);
+
   // Aggregate per (recipient, currency); confirm beats unpaid per recipient.
   const buckets = new Map<string, Bucket>();
   const hasConfirm = new Set<string>();
@@ -127,7 +147,7 @@ export async function runNudges(
 
   for (const r of (claimRows ?? []) as any[]) {
     const exp = r.expenses;
-    if (!exp?.paid_by || exp.paid_by === r.user_id) continue;
+    if (!exp?.paid_by || exp.paid_by === r.user_id || !livesThere(exp.house_id, exp.paid_by)) continue;
     const amount = Number(r.amount_owed);
     if (!(amount > 0)) continue;
     hasConfirm.add(exp.paid_by as string);
@@ -142,7 +162,7 @@ export async function runNudges(
   const counted = new Set<string>(); // Simplified: one total per person per house
   for (const r of unpaidRows) {
     const exp = r.expenses;
-    if (!exp?.paid_by || exp.paid_by === r.user_id) continue;
+    if (!exp?.paid_by || exp.paid_by === r.user_id || !livesThere(exp.house_id, r.user_id)) continue;
     if (hasConfirm.has(r.user_id as string)) continue; // confirm wins today
     const amount = Number(r.amount_owed);
     if (!(amount > 0)) continue;

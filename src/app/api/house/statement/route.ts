@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { csvCell } from "@/lib/csv";
+import { getExpenses, getSplitsForHouse } from "@/lib/data";
 
 export const dynamic = "force-dynamic";
 
@@ -25,15 +26,13 @@ export async function GET(request: Request) {
     .maybeSingle();
   if (!house) return NextResponse.json({ error: "House not found." }, { status: 404 });
 
-  const [{ data: members }, { data: cats }, { data: expenses }] = await Promise.all([
+  const [{ data: members }, { data: cats }, expenses, splits] = await Promise.all([
     supabase.from("house_members").select("user_id").eq("house_id", houseId),
     supabase.from("house_categories").select("code, name").eq("house_id", houseId),
-    supabase
-      .from("expenses")
-      .select("id, title, category, amount, date, paid_by")
-      .eq("house_id", houseId)
-      .order("date", { ascending: true }),
+    getExpenses(houseId),
+    getSplitsForHouse(houseId),
   ]);
+  expenses.reverse(); // a statement reads oldest first
 
   const memberIds = (members ?? []).map((m) => m.user_id as string);
   const { data: profiles } = memberIds.length
@@ -44,18 +43,10 @@ export async function GET(request: Request) {
   const catName = new Map((cats ?? []).map((c) => [c.code as string, c.name as string]));
   const prettyCat = (code: string) => catName.get(code) ?? code.charAt(0).toUpperCase() + code.slice(1);
 
-  const expenseIds = (expenses ?? []).map((e) => e.id as string);
-  const { data: splits } = expenseIds.length
-    ? await supabase
-        .from("expense_splits")
-        .select("expense_id, user_id, amount_owed")
-        .in("expense_id", expenseIds)
-    : { data: [] as { expense_id: string; user_id: string; amount_owed: number }[] };
-
   // expense_id -> (user_id -> share). Summed, not set: a part payment splits
   // one person's share across several rows, and the statement wants the total.
   const shareByExpense = new Map<string, Map<string, number>>();
-  for (const s of splits ?? []) {
+  for (const s of splits) {
     let m = shareByExpense.get(s.expense_id);
     if (!m) shareByExpense.set(s.expense_id, (m = new Map()));
     m.set(s.user_id, (m.get(s.user_id) ?? 0) + Number(s.amount_owed));
@@ -65,7 +56,7 @@ export async function GET(request: Request) {
   const rows: string[][] = [["Date", "Title", "Category", "Amount", "Paid by", ...memberNames]];
 
   const totals = { amount: 0, shares: memberIds.map(() => 0) };
-  for (const e of expenses ?? []) {
+  for (const e of expenses) {
     const shares = shareByExpense.get(e.id as string) ?? new Map<string, number>();
     const amount = Number(e.amount);
     totals.amount += amount;

@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
+import { redirect } from "next/navigation";
 import { Logo } from "@/components/Logo";
 import { FollowUs } from "@/components/SocialLinks";
 import { WaitlistForm } from "@/components/waitlist/WaitlistForm";
+import { isWaitlistActive } from "@/lib/waitlist";
 
 export const metadata: Metadata = {
   title: "Join the waitlist · HouseSync",
@@ -11,6 +13,7 @@ export const metadata: Metadata = {
 };
 
 export default async function WaitlistPage() {
+  if (!isWaitlistActive()) redirect("/"); // open to everybody now
   // Set by middleware when the gate rewrote another path to this page; the
   // unlock flow sends the visitor back there. Internal paths only.
   const requested = (await headers()).get("x-gate-requested-path") ?? "/";

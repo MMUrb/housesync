@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { isEmailConfigured, sendWelcomeEmail } from "@/lib/email";
+import { rateLimit } from "@/lib/rateLimit";
 
 export const dynamic = "force-dynamic";
 
@@ -26,6 +27,10 @@ export async function POST() {
     .maybeSingle();
 
   if (profile?.welcomed_at) {
+    return NextResponse.json({ ok: true, skipped: "already-welcomed" });
+  }
+  // welcomed_at is the person's own to change, so it can't be the only guard.
+  if (!(await rateLimit(`welcome:${user.id}`, 1, 24 * 60 * 60))) {
     return NextResponse.json({ ok: true, skipped: "already-welcomed" });
   }
 

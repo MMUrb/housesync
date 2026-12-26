@@ -1,5 +1,10 @@
 import "server-only";
+import { createHmac } from "node:crypto";
 import { createAdminClient, isAdminConfigured } from "@/lib/supabase/admin";
+
+/** Scrambled with a server secret, so no internet address or private link is ever saved. */
+const scrambled = (key: string) =>
+  createHmac("sha256", process.env.SUPABASE_SERVICE_ROLE_KEY ?? "").update(key).digest("hex");
 
 /**
  * Fixed-window rate limit backed by Postgres (works on stateless serverless,
@@ -21,7 +26,7 @@ export async function rateLimit(
   try {
     const admin = createAdminClient();
     const { data, error } = await admin.rpc("rate_limit_hit", {
-      p_key: key,
+      p_key: scrambled(key),
       p_max: max,
       p_window_seconds: windowSeconds,
     });

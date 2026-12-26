@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { showToast } from "@/components/app/Toast";
 
 // Instagram-style pull-to-refresh, native apps only (mobile browsers already
 // have their own, and desktop has no touch pull). Pull down from the top of a
@@ -117,6 +118,13 @@ export function PullToRefresh() {
       if (startYRef.current == null) return;
       startYRef.current = null;
       if (refreshingRef.current) return;
+      if (pullRef.current >= THRESHOLD && navigator.onLine === false) {
+        // Refreshing with no signal would swap this screen for the offline page.
+        pullRef.current = 0;
+        setPull(0);
+        showToast({ message: "You're offline. Try again when you have signal." });
+        return;
+      }
       if (pullRef.current >= THRESHOLD) {
         refreshingRef.current = true;
         startedAtRef.current = Date.now();

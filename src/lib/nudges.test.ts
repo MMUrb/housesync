@@ -30,6 +30,42 @@ describe("runNudges, itemised house", () => {
   });
 });
 
+describe("runNudges, somebody who doesn't live there", () => {
+  // Anybody can put another person's id on a cost in their own house.
+  const h = house("h1", "itemised");
+  const claimed = new Date(Date.now() - 3 * 86_400_000).toISOString();
+
+  it("is never told they owe", async () => {
+    const { db } = fakeLedgerDb({
+      houses: [h],
+      shares: [share({ id: "s1", expense: "e1", house: h, payer: "eve", user: "sam", amount: 500, nudge_on: today })],
+      notLiving: ["sam"],
+    });
+    expect(await runNudges(db)).toMatchObject({ nudged: 0, errors: [] });
+    expect(sent).toEqual([]);
+  });
+
+  it("is never asked to confirm a payment", async () => {
+    const { db } = fakeLedgerDb({
+      houses: [h],
+      shares: [share({ id: "s1", expense: "e1", house: h, payer: "sam", user: "eve", amount: 500, status: "paid", paid_at: claimed })],
+      notLiving: ["sam"],
+    });
+    expect(await runNudges(db)).toMatchObject({ nudged: 0, errors: [] });
+  });
+
+  it("nobody is messaged when we can't tell who lives there", async () => {
+    const { db } = fakeLedgerDb({
+      houses: [h],
+      shares: [share({ id: "s1", expense: "e1", house: h, payer: "sam", user: "adam", amount: 12, nudge_on: today })],
+      fail: ["house_members"],
+    });
+    const res = await runNudges(db);
+    expect(res.nudged).toBe(0);
+    expect(res.errors[0]).toContain("nudges members query");
+  });
+});
+
 describe("runNudges, simplified house", () => {
   const h = house("h1", "simplified");
 
